@@ -884,13 +884,26 @@ body.mac-embed .archive-rows{max-height:350px}
 }
 </style>
 """
+_LIBRARY_CSS += """
+<style>
+.archive-list-actions{display:flex;gap:4px;align-items:center}
+.archive-loop-button{font-size:11px;padding:3px 6px;min-height:34px;white-space:nowrap}
+.archive-loop-button[data-enabled=true]{color:var(--accent)}
+#archiveLoopDialog select{min-height:38px;width:100%;margin-top:3px;padding:5px 9px;border:var(--bar-line);border-radius:8px;background:var(--sub);color:var(--ink)}
+.archive-loop-check{display:flex;align-items:center;gap:7px;min-height:38px;color:var(--ink)}
+.archive-loop-check input{width:16px;height:16px;flex:none;accent-color:var(--accent)}
+.archive-loop-policy{padding:8px;background:var(--sub);border-radius:8px;margin:8px 0;font-size:12px}
+.archive-loop-error{color:var(--bad)!important}
+@media(max-width:510px){.archive-loop-button{min-height:40px}}
+</style>
+"""
 _LIBRARY_HTML = """
 {% for alert in get_flashed_messages() %}<p class="archive-status" role="status">{{ alert }}</p>{% endfor %}
 <div class="archive" id="archive" data-page="{{ page }}" data-revision="{{ revision }}"
      data-picked="{{ selected[0] if selected else '' }}" data-embed="{{ 1 if embed else 0 }}"
      data-csrf="{{ csrf_token }}">
   <aside class="archive-list" aria-label="录像列表">
-    <div class="archive-list-head"><h2>录像</h2><button type="button" id="archiveRefresh" class="archive-icon-button" title="刷新录像" aria-label="刷新录像">""" + _symbol("refresh") + """</button></div>
+    <div class="archive-list-head"><h2>录像</h2><div class="archive-list-actions"><button type="button" id="archiveLoopControl" class="archive-loop-button" data-enabled="{{ 'true' if loop.enabled else 'false' }}" title="循环录像设置">{{ ('循环 · ' ~ loop.limit_gib ~ ' GiB') if loop.enabled else '循环设置' }}</button><button type="button" id="archiveRefresh" class="archive-icon-button" title="刷新录像" aria-label="刷新录像">""" + _symbol("refresh") + """</button></div></div>
     <span class="archive-summary" id="archiveSummary">{{ count }} 段{% if free is not none %} · 可用 {{ free }} GB{% endif %}</span>
     <p class="archive-note" id="archiveListNotice" role="status"></p>
     <ul id="archiveRows" class="archive-rows">
@@ -954,6 +967,21 @@ _LIBRARY_HTML = """
 <dialog id="archiveDeleteDialog" class="uc-dialog" aria-labelledby="archiveDeleteTitle">
   <h2 id="archiveDeleteTitle">删除这段录像？</h2><p id="archiveDeleteText">这段录像将从设备删除，无法恢复。</p>
   <footer><button type="button" id="archiveCancelDelete" autofocus>取消</button><button class="danger" type="button" id="archiveConfirmDelete">删除录像</button></footer>
+</dialog>
+
+<dialog id="archiveLoopDialog" class="uc-dialog" aria-labelledby="archiveLoopTitle">
+  <h2 id="archiveLoopTitle">循环录像</h2>
+  <p>控制这台设备保留多少录像。默认关闭，不会自动删除。</p>
+  <form id="archiveLoopForm">
+    <label class="archive-loop-check"><input id="archiveLoopEnable" type="checkbox" {% if loop.enabled %}checked{% endif %}>启用循环录像</label>
+    <label>录像容量上限<select id="archiveLoopLimit">
+      {% for limit in loop_limits %}<option value="{{ limit }}" {% if limit == loop.limit_gib %}selected{% endif %}>{{ limit }} GiB</option>{% endfor %}
+    </select></label>
+    <div class="archive-loop-policy">开启后，录像超出上限或设备空间不足时，会先清理最旧的已保存片段（包括手动和安防录像）。设置保存后不会立即清理，下一次录制时生效。</div>
+    <label class="archive-loop-check" id="archiveLoopAckRow"><input id="archiveLoopAck" type="checkbox">我理解被清理的录像无法恢复</label>
+    <p id="archiveLoopError" class="archive-loop-error" role="alert" hidden></p>
+    <footer><button type="button" id="archiveLoopCancel" autofocus>取消</button><button type="submit" class="mac-primary">保存设置</button></footer>
+  </form>
 </dialog>
 <template id="archiveClipIcon">""" + _symbol("clips") + """</template>
 """
@@ -1063,6 +1091,38 @@ _LIBRARY_JS = """
    finally{del.disabled=false;willDelete='';}
  });
 
+
+
+ const loopDialog=q('archiveLoopDialog'), loopButton=q('archiveLoopControl'), loopForm=q('archiveLoopForm');
+ const loopEnable=q('archiveLoopEnable'), loopLimit=q('archiveLoopLimit'), loopAck=q('archiveLoopAck'), loopError=q('archiveLoopError');
+ let loopConfig={enabled:loopButton.dataset.enabled==='true',limit_gib:Number(loopLimit.value)},loopSaving=false;
+ function loopFormState(){
+   loopLimit.disabled=!loopEnable.checked;
+   q('archiveLoopAckRow').hidden=!loopEnable.checked;
+   loopAck.required=loopEnable.checked;
+ }
+ loopButton.addEventListener('click',()=>{
+   loopEnable.checked=loopConfig.enabled;loopLimit.value=String(loopConfig.limit_gib);
+   loopAck.checked=false;loopError.hidden=true;loopFormState();loopDialog.showModal();
+ });
+ loopEnable.addEventListener('change',()=>{loopAck.checked=false;loopFormState();});
+ loopLimit.addEventListener('change',()=>{loopAck.checked=false;});
+ q('archiveLoopCancel').addEventListener('click',()=>loopDialog.close());
+ loopForm.addEventListener('submit',async e=>{
+   e.preventDefault();if(loopSaving)return;
+   const submit=loopForm.querySelector('button[type=submit]');submit.disabled=true;loopSaving=true;loopError.hidden=true;
+   try{
+     const body=new URLSearchParams({csrf_token:root.dataset.csrf,enabled:loopEnable.checked?'1':'0',limit_gib:loopLimit.value,ack:loopAck.checked?'yes':'no'});
+     const response=await fetch('/api/recordings/loop',{method:'POST',body});
+     if(response.status===401||response.status===403)throw new Error('登录已过期，请重新登录');
+     const data=await response.json();if(!response.ok)throw new Error(data.error||'未能保存');
+     loopConfig=data;loopButton.dataset.enabled=String(data.enabled);
+     loopButton.textContent=data.enabled?'循环 · '+data.limit_gib+' GiB':'循环设置';
+     loopDialog.close();
+     report(data.enabled?'循环设置已保存，下次录像时生效':'循环录像已关闭','archiveListNotice');
+   }catch(e){loopError.textContent=e.message||'保存失败，请稍后重试';loopError.hidden=false;}
+   finally{loopSaving=false;submit.disabled=false;}
+ });
 
  const day=q('archiveDay'), ruler=q('archiveRuler'), track=q('archiveTimeTrack'), zoom=q('archiveZoom');
  const prior=q('archivePriorClip'), following=q('archiveFollowingClip'), gap=q('archiveGap');

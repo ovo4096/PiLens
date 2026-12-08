@@ -1,10 +1,13 @@
 """Local recordings: one optional hardware H.264 encoder alongside the live MJPEG."""
+import json
 import logging
 import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -16,6 +19,9 @@ from pilens_timeline import parse_day, ranges
 
 NAME = re.compile(r"\d{8}-\d{6}-[a-f0-9]{8}(?:-motion)?\.mp4", re.ASCII)
 RESERVE = 512 * 1024 * 1024
+MUX_BUFFER = 32 * 1024 * 1024
+LOOP_LIMITS = (1, 2, 4, 8, 16, 32)
+GIB = 1024**3
 
 
 def start_h264(camera, profile, path):
@@ -52,11 +58,109 @@ class Recorder:
         self.source = None
         self.stop_event = None
         self.revision = secrets.token_hex(6)
+        self.loop = self._load_loop()
 
     def _directory(self):
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.directory.is_symlink() or not self.directory.is_dir():
             raise OSError("Invalid recordings directory")
+
+
+    def _loop_path(self):
+        return self.directory / ".loop-recording.json"
+
+    def _load_loop(self):
+        default = {"enabled": False, "limit_gib": 4}
+        try:
+            if self.directory.is_symlink():
+                return default
+            path = self._loop_path()
+            if path.is_symlink():
+                return default
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            with os.fdopen(fd, "rb") as f:
+                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                    return default
+                value = json.loads(f.read(512))
+            if not isinstance(value, dict) or set(value) != set(default):
+                return default
+            if type(value["enabled"]) is not bool or type(value["limit_gib"]) is not int or value["limit_gib"] not in LOOP_LIMITS:
+                return default
+            return value
+        except (OSError, ValueError, UnicodeError):
+            return default
+
+    def loop_status(self):
+        with self.lock:
+            return dict(self.loop)
+
+    def set_loop(self, enabled, limit_gib):
+        if type(enabled) is not bool or limit_gib not in LOOP_LIMITS:
+            raise ValueError("无效的循环录像设置")
+        with self.lock:
+            self._directory()
+            value = {"enabled": enabled, "limit_gib": limit_gib}
+            temp = None
+            try:
+                with tempfile.NamedTemporaryFile(dir=self.directory, mode="w", prefix=".loop-", delete=False) as f:
+                    temp = Path(f.name)
+                    json.dump(value, f)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(temp, self._loop_path())
+                self.loop = value
+            finally:
+                if temp is not None:
+                    temp.unlink(missing_ok=True)
+
+    def _loop_trim(self, *, min_free=0, quota=None, preserve=None):
+        """Delete only ordinary finalized PiLens files while the saved policy allows it."""
+        with self.lock:
+            if not self.loop["enabled"]:
+                return 0
+            removed = 0
+            try:
+                self._directory()
+                if not min_free and quota is None:
+                    return 0
+                if quota is None and shutil.disk_usage(self.directory).free >= min_free:
+                    return 0
+                entries = []
+                for path in self.directory.iterdir():
+                    if not NAME.fullmatch(path.name):
+                        continue
+                    try:
+                        stamp = datetime.strptime(path.name[:15], "%Y%m%d-%H%M%S")
+                        info = path.lstat()
+                    except (ValueError, FileNotFoundError):
+                        continue
+                    if stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                        entries.append((stamp, info.st_mtime_ns, path.name, info))
+                used = sum(info.st_size for _, _, _, info in entries)
+                for _, _, name, info in sorted(entries):
+                    if (quota is None or used <= quota) and (not min_free or shutil.disk_usage(self.directory).free >= min_free):
+                        break
+                    if name == preserve:
+                        continue
+                    try:
+                        path = self.directory / name
+                        current = path.lstat()
+                        if (current.st_dev, current.st_ino, current.st_nlink, current.st_mode) != (info.st_dev, info.st_ino, 1, info.st_mode):
+                            continue
+                        path.unlink()
+                    except FileNotFoundError:
+                        continue
+                    except OSError:
+                        logging.getLogger(__name__).warning("Could not remove a finalized recording")
+                        continue
+                    removed += 1
+                    used -= info.st_size
+            except OSError:
+                logging.getLogger(__name__).warning("Could not maintain the recording budget")
+            finally:
+                if removed:
+                    self.bump_revision()
+            return removed
 
     def current(self):
         with self.lock:
@@ -76,7 +180,9 @@ class Recorder:
                 return "录制不可用：请检查摄像头和 FFmpeg"
             try:
                 self._directory()
-                if shutil.disk_usage(self.directory).free < self.reserve + 32 * 1024 * 1024:
+                needed = self.reserve + MUX_BUFFER
+                removed = self._loop_trim(min_free=needed)
+                if shutil.disk_usage(self.directory).free < needed:
                     return "设备剩余空间不足，无法开始录制"
             except OSError:
                 return "无法写入设备上的录制目录"
@@ -84,7 +190,7 @@ class Recorder:
             self.stop_event = threading.Event()
             self.source = source
             self.state, self.message, self.started = "starting", "", time.monotonic()
-            threading.Thread(target=self._run, args=(name, self.stop_event), daemon=True,
+            threading.Thread(target=self._run, args=(name, self.stop_event, removed), daemon=True,
                              name="pilens-recorder").start()
             return None
 
@@ -96,7 +202,7 @@ class Recorder:
                 self.state = "finalizing"
                 self.stop_event.set()
 
-    def _run(self, name, event):
+    def _run(self, name, event, removed=0):
         raw = self.directory / ("." + name + ".h264")
         partial = self.directory / ("." + name + ".mp4.partial")
         final = self.directory / (name + ".mp4")
@@ -115,9 +221,12 @@ class Recorder:
                 if time.monotonic() - self.started >= self.max_seconds:
                     reason = "已达到单段时长上限，录制已保存"
                     break
-                if shutil.disk_usage(self.directory).free <= self.reserve + size + 32 * 1024 * 1024:
-                    reason = "为保留设备空间，已停止并保存录制"
-                    break
+                needed = self.reserve + size + MUX_BUFFER
+                if shutil.disk_usage(self.directory).free < needed:
+                    removed += self._loop_trim(min_free=needed)
+                    if shutil.disk_usage(self.directory).free < needed:
+                        reason = "为保留设备空间，已停止并保存录制"
+                        break
             with self.lock:
                 self.state = "finalizing"
             finish, stop_capture = stop_capture, None
@@ -127,12 +236,15 @@ class Recorder:
             else:
                 fd = os.open(partial, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
                 os.close(fd)
+                removed += self._loop_trim(min_free=self.reserve + raw.stat().st_size + MUX_BUFFER)
                 self.muxer(raw, partial, self.fps)
                 if partial.stat().st_size <= 0:
                     raise OSError("Empty MP4")
                 os.replace(partial, final)
                 self.bump_revision()
                 raw.unlink()
+                with self.lock:
+                    removed += self._loop_trim(quota=self.loop["limit_gib"] * GIB, preserve=final.name)
         except Exception:
             logging.getLogger(__name__).exception("PiLens recording failed")
             reason = "录制未能完成。请检查设备日志"
@@ -149,6 +261,8 @@ class Recorder:
             except OSError:
                 logging.getLogger(__name__).warning("Could not clean temporary recording")
             with self.lock:
+                if removed:
+                    reason += f" · 已循环清理 {removed} 段旧录像"
                 self.state, self.message, self.started, self.source = "idle", reason, None, None
 
     def bump_revision(self):
@@ -208,7 +322,23 @@ def add_recording_routes(app, recorder, logged_in, csrf):
         selected = next((entry for entry in rows if entry[0] == chosen), rows[0] if rows else None)
         return render_template_string(RECORDINGS_TEMPLATE, entries=rows, selected=selected, count=len(entries),
                                       active="clips", revision=revision, timeline_day=selected[1][:10] if selected else datetime.now().date().isoformat(), embed=request.args.get("embed")=="1", free=free, page=page, prev=prev, more=more,
-                                      csrf_token=session["csrf_token"])
+                                      csrf_token=session["csrf_token"], loop=recorder.loop_status(), loop_limits=LOOP_LIMITS)
+
+    @app.post("/api/recordings/loop")
+    def recording_loop():
+        if not guard():
+            abort(401)
+        flag = request.form.get("enabled")
+        limit = request.form.get("limit_gib", type=int)
+        if flag not in {"0", "1"} or limit not in LOOP_LIMITS:
+            return {"error":"无效的循环录像设置"}, 400
+        if flag == "1" and request.form.get("ack") != "yes":
+            return {"error":"请先确认旧录像会被永久清理"}, 400
+        try:
+            recorder.set_loop(flag == "1", limit)
+        except OSError:
+            return {"error":"无法保存循环录像设置，请检查设备存储"}, 500
+        return recorder.loop_status()
 
     @app.get("/api/recordings/library")
     def recording_library():
