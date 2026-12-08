@@ -345,6 +345,45 @@ _LIVE_RECORD_JS = """
   });
   poll();
 })();
+(() => {
+  const form=document.getElementById('motionForm');
+  if(!form)return;
+  const button=document.getElementById('motionControl'), note=document.getElementById('motionNote');
+  let enabled=false, busy=false, version=0;
+  function render(data){
+    enabled=data.enabled===true;
+    button.disabled=busy||!data.available;
+    button.setAttribute('aria-pressed',String(enabled));
+    button.title=enabled?'关闭看家模式':'开启看家模式';
+    const message=data.message||(data.recording?'正在安防录制':enabled?'看家中 · 明显变化后自动录像':'看家模式关闭 · 开启后自动检测画面变化');
+    if(note.textContent!==message)note.textContent=message;
+  }
+  async function poll(){
+    if(!busy){
+      const v=version;
+      try{
+        const response=await fetch('/api/security',{cache:'no-store'});
+        if(!response.ok)throw new Error();
+        const data=await response.json();
+        if(v===version&&!busy)render(data);
+      }catch{if(v===version&&!busy){button.disabled=true;note.textContent='暂时无法读取看家状态';}}
+    }
+    setTimeout(poll,2000);
+  }
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(busy||button.disabled)return;
+    busy=true;version++;button.disabled=true;
+    const body=new URLSearchParams(new FormData(form));body.set('enabled',enabled?'0':'1');
+    try{
+      const response=await fetch('/api/security',{method:'POST',body});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||'未能切换看家模式');
+      busy=false;render(data);
+    }catch(error){busy=false;button.disabled=false;note.textContent=error.message;}
+  });
+  poll();
+})();
 </script>
 """
 
@@ -548,6 +587,8 @@ button:disabled{cursor:default;color:var(--muted)}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
  .mac-sidebar,.mac-bar{backdrop-filter:none;background:var(--panel);border-color:var(--muted)}
 }
+.mac-watch[aria-pressed="true"]{color:var(--accent);border-color:currentColor}
+#motionNote{color:var(--muted);margin:.35rem .85rem .65rem;font-size:.84rem}
 </style>
 """
 
@@ -563,8 +604,9 @@ def _apply_shell(markup, section, body_class=""):
 def _apply_live(markup):
     from re import search, sub
     record = search(r'{% if recording_enabled %}<form id="liveRecord".*?</form>{% endif %}', markup, flags=16).group()
-    footer = '''<div class="mac-live-foot"><div class="badge" id="feedState" role="status"><span class="dot" aria-hidden="true"></span><span id="feedLabel">正在连接</span></div><p id="recLiveNote" role="status"></p><a id="signIn" class="button" href="/login" hidden>重新登录</a></div>'''
+    footer = '''<div class="mac-live-foot"><div class="badge" id="feedState" role="status"><span class="dot" aria-hidden="true"></span><span id="feedLabel">正在连接</span></div><p id="recLiveNote" role="status"></p><a id="signIn" class="button" href="/login" hidden>重新登录</a></div>{% if motion_enabled %}<p id="motionNote" role="status">看家模式关闭</p>{% endif %}'''
     toolbar = '''<header class="mac-bar"><div class="mac-bar-title"><h1 id="preview-title">实时画面</h1><small>摄像头</small></div><div class="mac-actions">''' + record + '''
+{% if motion_enabled %}<form id="motionForm">''' + _CSRF + '''<button id="motionControl" class="mac-watch" type="submit" aria-pressed="false" disabled>看家</button></form>{% endif %}
 <button class="icon-only" id="fullscreen" type="button" title="全屏" aria-label="全屏">''' + _symbol("expand") + '''</button>
 <details class="mac-more" id="previewMore"><summary aria-label="更多预览操作" title="更多">''' + _symbol("dots") + '''</summary><div class="mac-menu">
 <a class="button" href="/snapshot.jpg" target="_blank" rel="noopener">打开快照</a>
@@ -770,6 +812,19 @@ body.mac-embed .archive-rows{max-height:350px}
  .archive-detail video,body.mac-embed .archive-detail video{aspect-ratio:16/9;max-height:175px}
  .archive-rows,body.mac-embed .archive-rows{max-height:235px}
 }
+
+.archive-timeline{padding:.75rem .9rem;margin:.5rem 0 .65rem;background:var(--panel);border:1px solid var(--edge);border-radius:12px;display:grid;gap:.48rem;min-width:0}
+.archive-timeline h3{margin:0;font-size:.88rem}
+.archive-time-head,.archive-time-labels,.archive-time-controls{display:flex;align-items:center;justify-content:space-between;gap:.55rem;flex-wrap:wrap}
+.archive-time-head input{color:var(--ink);border:1px solid var(--edge);background:var(--surface,var(--panel));border-radius:7px;padding:.32rem;font:inherit;font-size:.82rem;max-width:100%}
+.archive-time-track{position:relative;background:var(--edge);height:14px;border-radius:6px;margin:2px 0}
+.archive-time-track button{position:absolute;top:1px;height:12px;min-height:0;min-width:5px;border:0;padding:0;border-radius:3px;transform:none;background:#4c8ce4}
+.archive-time-track button[data-kind=motion]{background:#be771e}
+.archive-time-track button:hover,.archive-time-track button:focus-visible{z-index:1;outline:2px solid var(--ink)}
+.archive-time-controls input{flex:1;min-width:100px;accent-color:var(--accent);margin:0}
+.archive-time-controls output{font-size:.84rem;font-variant-numeric:tabular-nums;min-width:4.5rem;text-align:right}
+.archive-time-labels,.archive-time-result,.archive-time-key{margin:0;color:var(--muted);font-size:.75rem}
+.archive-time-key{display:flex;gap:.7rem}.archive-time-key i{display:inline-block;width:.6rem;height:.6rem;border-radius:2px;margin-inline-end:.24rem;background:#4c8ce4}.archive-time-key i.motion{background:#be771e}
 </style>
 """
 _LIBRARY_HTML = """
@@ -784,7 +839,7 @@ _LIBRARY_HTML = """
     <ul id="archiveRows" class="archive-rows">
     {% for name,date,size in entries %}
     <li><button type="button" data-file="{{ name }}" data-date="{{ date }}" data-size="{{ size }}"{% if selected and name==selected[0] %} aria-current="true"{% endif %}>
-    <span class="archive-clip-icon">""" + _symbol("clips") + """</span><span class="label"><time>{{ date }}</time><small>{{ size }}</small></span></button></li>
+    <span class="archive-clip-icon">""" + _symbol("clips") + """</span><span class="label"><time>{{ date }}</time><small>{{ '安防录制' if name.endswith('-motion.mp4') else '手动录制' }} · {{ size }}</small></span></button></li>
     {% else %}<li class="archive-none">暂无录像</li>{% endfor %}
     </ul>
     <div class="archive-pages" id="archivePages" {% if not prev and not more %}hidden{% endif %}>
@@ -794,9 +849,17 @@ _LIBRARY_HTML = """
     </div>
   </aside>
   <section class="archive-detail" aria-label="录像回看">
+    <section class="archive-timeline" aria-labelledby="archiveTimeTitle">
+      <div class="archive-time-head"><h3 id="archiveTimeTitle">录像时间线</h3><input id="archiveDay" type="date" aria-label="录像日期" value="{{ timeline_day }}"></div>
+      <div class="archive-time-track" id="archiveTimeTrack" aria-label="有录像的时段"></div>
+      <div class="archive-time-labels" aria-hidden="true"><span id="archiveTimeFrom">00:00</span><span id="archiveTimeTo">24:00</span></div>
+      <div class="archive-time-controls"><input id="archiveTime" type="range" min="0" max="86399" step="1" value="0" aria-label="录制时间" disabled><output id="archiveTimeOut" for="archiveTime">00:00:00</output></div>
+      <p class="archive-time-key"><span><i></i>手动</span><span><i class="motion"></i>安防</span></p>
+      <p id="archiveTimeResult" class="archive-time-result" role="status">正在读取录像时间线</p>
+    </section>
     <div id="archiveSelection" {% if not selected %}hidden{% endif %}>
       <div class="archive-detail-head">
-        <h2 id="archiveTitle">{{ selected[1] if selected else '' }}<small id="archiveMeta">{{ selected[2] if selected else '' }}</small></h2>
+        <h2 id="archiveTitle">{{ selected[1] if selected else '' }}<small id="archiveMeta">{% if selected %}{{ '安防录制' if selected[0].endswith('-motion.mp4') else '手动录制' }} · {{ selected[2] }}{% endif %}</small></h2>
         <div class="archive-actions">
           <a id="archiveDownload" class="button" href="{{ url_for('recording_media',name=selected[0],download=1) if selected else '#' }}">""" + _symbol("download") + """下载</a>
           <button id="archiveDelete" class="archive-icon-button archive-delete" type="button" title="删除所选录像" aria-label="删除所选录像">""" + _symbol("trash") + """</button>
@@ -824,7 +887,8 @@ _LIBRARY_JS = """
  let picked=root.dataset.picked, revision=root.dataset.revision, page=Number(root.dataset.page);
  let busy=false,t=null,noticeTimer=null,willDelete='';
  const clipURL=(name)=>'/recordings/media/'+encodeURIComponent(name);
- const valid=(name)=>/^\\d{8}-\\d{6}-[a-f0-9]{8}\\.mp4$/.test(name);
+ const kind=(name)=>name.endsWith('-motion.mp4')?'安防录制':'手动录制';
+ const valid=(name)=>/^\\d{8}-\\d{6}-[a-f0-9]{8}(?:-motion)?\\.mp4$/.test(name);
  function report(message,target='archiveNotice') {
    const el=q(target);el.textContent=message;
    if(target==='archiveListNotice'){clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>el.textContent='',4800);}
@@ -840,7 +904,7 @@ _LIBRARY_JS = """
    q('archiveSelection').hidden=!picked; q('archiveEmpty').hidden=!!picked;
    if(row){
      const title=q('archiveTitle'),meta=q('archiveMeta');
-     title.replaceChildren(document.createTextNode(row.dataset.date),meta);meta.textContent=row.dataset.size;
+     title.replaceChildren(document.createTextNode(row.dataset.date),meta);meta.textContent=kind(name)+' · '+row.dataset.size;
      q('archiveDownload').href=clipURL(picked)+'?download=1';
      q('archiveDeleteText').textContent='「'+row.dataset.date+'」将从设备删除，无法恢复。';
    }
@@ -862,7 +926,7 @@ _LIBRARY_JS = """
      icon.append(q('archiveClipIcon').content.cloneNode(true));
      const details=document.createElement('span');details.className='label';
      const date=document.createElement('time'),size=document.createElement('small');
-     date.textContent=entry[1];size.textContent=entry[2];details.append(date,size);btn.append(icon,details);li.append(btn);next.append(li);
+     date.textContent=entry[1];size.textContent=kind(entry[0])+' · '+entry[2];details.append(date,size);btn.append(icon,details);li.append(btn);next.append(li);
    }
    rows.replaceChildren(next);
    rows.scrollTop=previous;
@@ -890,6 +954,7 @@ _LIBRARY_JS = """
      const data=await response.json(), changed=data.revision!==revision;
      const oldCount=Number(q('archiveSummary').textContent.split(' ')[0]);
      revision=data.revision;replaceRows(data);
+     if(changed||highlight)loadTimeline(highlight);
      if(changed&&data.count>oldCount)report('新录像已保存','archiveListNotice');
      else if(highlight)report('列表已更新','archiveListNotice');
    }catch{if(force)report('暂时无法更新录像列表，请重试。');}
@@ -898,7 +963,9 @@ _LIBRARY_JS = """
  rows.addEventListener('click',e=>{
    const row=e.target.closest('button[data-file]');
    if(!row)return;
-   setPicked(row);
+   pending=null;setPicked(row);
+   const date=row.dataset.date.slice(0,10);
+   if(date!==day.value){day.value=date;loadTimeline(true);}
    if(window.innerWidth<=510)q('archiveSelection').scrollIntoView({block:'nearest'});
  });
  q('archivePrevious').addEventListener('click',()=>refresh(page-1,true));
@@ -917,6 +984,94 @@ _LIBRARY_JS = """
    }catch{dialog.close();report('没能删除录像，请重新登录后再试。');}
    finally{del.disabled=false;willDelete='';}
  });
+
+ const day=q('archiveDay'), scrub=q('archiveTime'), track=q('archiveTimeTrack');
+ let clips=[], timelineRevision='', timelineDay='', timelineSeq=0, pending=null, seekingBar=false;
+ const hhmmss=(sec)=>[Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(n=>String(n).padStart(2,'0')).join(':');
+ const sayTime=(message)=>{if(q('archiveTimeResult').textContent!==message)q('archiveTimeResult').textContent=message;};
+ function showTime(seconds){
+   const n=Math.round(seconds);
+   q('archiveTimeOut').textContent=hhmmss(n);
+   scrub.setAttribute('aria-valuetext',hhmmss(n));
+ }
+ function commitTime(seconds, chosen){
+   showTime(seconds);
+   const clip=chosen||clips.findLast(c=>c.start<=seconds && c.end>seconds);
+   if(!clip){pending=null;video.pause();sayTime(hhmmss(seconds)+' 没有录像');return;}
+   const paused=video.paused, offset=Math.max(0,seconds-clip.start);
+   pending=null;
+   let same=picked===clip.name;
+   if(!same){
+     const proxy=document.createElement('button');
+     Object.assign(proxy.dataset,{file:clip.name,date:clip.date,size:clip.size});
+     setPicked(proxy);
+   }
+   function jump(){
+      if(picked!==clip.name || !Number.isFinite(video.duration))return;
+      video.currentTime=Math.min(offset,Math.max(0,video.duration-.05));
+      if(!paused)video.play().catch(()=>{});
+   }
+   if(!same || video.readyState<1)pending={name:clip.name,jump};
+   else jump();
+   sayTime(hhmmss(seconds)+' · '+kind(clip.name));
+ }
+ video.addEventListener('loadedmetadata',()=>{
+   const task=pending; pending=null;
+   if(task&&task.name===picked)task.jump();
+ });
+ video.addEventListener('timeupdate',()=>{
+   if(seekingBar || pending)return;
+   const clip=clips.find(c=>c.name===picked);
+   if(!clip)return;
+   const current=Math.floor(clip.start+video.currentTime);
+   if(current<Number(scrub.min)||current>Number(scrub.max))return;
+   scrub.value=String(current);showTime(current);
+ });
+ scrub.addEventListener('input',()=>{
+   seekingBar=true;showTime(Number(scrub.value));
+ });
+ scrub.addEventListener('change',()=>{
+   seekingBar=false;commitTime(Number(scrub.value));
+ });
+ scrub.addEventListener('blur',()=>{seekingBar=false;});
+ async function loadTimeline(force=false){
+   if(!day.value)return;
+   const requested=day.value, seq=++timelineSeq;
+   const params=new URLSearchParams({day:requested});
+   if(!force&&requested===timelineDay&&timelineRevision)params.set('rev',timelineRevision);
+   try{
+     const r=await fetch('/api/recordings/timeline?'+params,{cache:'no-store'});
+     if(seq!==timelineSeq||day.value!==requested||r.status===304)return;
+     if(!r.ok)throw new Error();
+     const data=await r.json();
+     if(seq!==timelineSeq||day.value!==requested)return;
+     const oldDay=timelineDay;timelineDay=day.value;timelineRevision=data.revision;clips=data.clips;
+     const begin=clips.length?Math.max(0,Math.floor(clips[0].start/300)*300):0;
+     const end=clips.length?Math.min(86400,Math.ceil(Math.max(...clips.map(c=>c.end))/300)*300):86400;
+     scrub.min=String(begin);scrub.max=String(end-1);scrub.disabled=!clips.length;
+     q('archiveTimeFrom').textContent=hhmmss(begin).slice(0,5);
+     q('archiveTimeTo').textContent=hhmmss(end).slice(0,5);
+     if(oldDay!==timelineDay){
+       const clip=clips.find(c=>c.name===picked);
+       scrub.value=String(clip?Math.max(begin,Math.floor(clip.start+video.currentTime)):begin);
+     }
+     showTime(Number(scrub.value));
+     const buttons=clips.map(clip=>{
+       const btn=document.createElement('button');btn.type='button';btn.dataset.kind=clip.kind;
+       const start=Math.max(0,clip.start);
+       btn.style.left=100*(start-begin)/(end-begin)+'%';
+       btn.style.width=100*(clip.end-start)/(end-begin)+'%';
+       btn.title=hhmmss(start)+' · '+kind(clip.name);btn.setAttribute('aria-label',btn.title);
+       btn.addEventListener('click',()=>{scrub.value=String(start);commitTime(start,clip);});
+       return btn;
+     });
+     track.replaceChildren(...buttons);
+     if(!clips.length)sayTime('这一天没有录像');
+     else if(oldDay!==timelineDay)sayTime('拖动滑块跳转；空白处没有录像');
+   }catch{if(seq===timelineSeq)sayTime('无法读取时间线，请刷新重试');}
+ }
+ day.addEventListener('change',()=>loadTimeline(true));
+ loadTimeline();
  const poll=async()=>{await refresh();t=setTimeout(poll,1700);};
  poll();
  window.addEventListener('pagehide',()=>clearTimeout(t),{once:true});

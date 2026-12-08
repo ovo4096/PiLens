@@ -16,6 +16,7 @@ from flask import Flask, Response, jsonify, redirect, render_template_string, re
 from pilens_ui import DASHBOARD_TEMPLATE, LOGIN_TEMPLATE
 from pilens_recording import Recorder, add_recording_routes, start_h264
 from pilens_wifi import WifiSetup, add_wifi_routes
+from pilens_motion import MotionWatch, add_motion_routes
 
 
 @dataclass(frozen=True)
@@ -132,7 +133,7 @@ def setup_logging(app):
             app.logger.addHandler(handler)
 
 
-def create_app(hub=None, password=None, mode=None, recorder=None, wifi=None):
+def create_app(hub=None, password=None, mode=None, recorder=None, wifi=None, motion=None):
     app = Flask(__name__)
     mode = mode or os.environ.get("CAMERA_MODE", "balanced")
     if mode not in PROFILES:
@@ -208,7 +209,7 @@ def create_app(hub=None, password=None, mode=None, recorder=None, wifi=None):
     def index():
         if not logged_in():
             return redirect("/login")
-        return render_template_string(DASHBOARD_TEMPLATE, csrf_token=session["csrf_token"], recording_enabled=recorder is not None, wifi_enabled=wifi is not None)
+        return render_template_string(DASHBOARD_TEMPLATE, csrf_token=session["csrf_token"], recording_enabled=recorder is not None, wifi_enabled=wifi is not None, motion_enabled=motion is not None)
 
     @app.get("/api/status")
     def status():
@@ -254,6 +255,8 @@ def create_app(hub=None, password=None, mode=None, recorder=None, wifi=None):
         add_recording_routes(app, recorder, logged_in, csrf)
     if wifi is not None:
         add_wifi_routes(app, wifi, logged_in, csrf)
+    if motion is not None:
+        add_motion_routes(app, motion, logged_in, csrf)
     return app
 
 
@@ -289,12 +292,14 @@ if __name__ == "__main__":
     profile = PROFILES[mode]
     recorder = Recorder(os.environ.get("CAMERA_RECORDINGS_DIR", "recordings"), profile.fps)
     wifi = WifiSetup() if os.path.isfile("/usr/local/sbin/pilens-wifi") else None
-    app = create_app(hub=hub, mode=mode, recorder=recorder, wifi=wifi)
+    motion = MotionWatch(hub, recorder, state_path=recorder.directory / '.motion-mode')
+    app = create_app(hub=hub, mode=mode, recorder=recorder, wifi=wifi, motion=motion)
     setup_logging(app)
     camera = start_camera(hub, PROFILES[mode], app.logger)
     if camera is None:
         raise SystemExit(1)
     recorder.capture = lambda path: start_h264(camera, profile, path)
+    motion.start()
     app.run(host=os.environ.get("CAMERA_HOST", "0.0.0.0"),
             port=int(os.environ.get("CAMERA_PORT", "9000")),
             debug=False, use_reloader=False, threaded=True)

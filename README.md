@@ -8,7 +8,7 @@
 
 ```bash
 sudo apt update
-sudo apt install python3-picamera2 python3-flask ffmpeg
+sudo apt install python3-picamera2 python3-flask python3-pil ffmpeg
 ```
 
 开发时可用终端安全地输入管理密码，避免把密码写进命令历史：
@@ -58,6 +58,10 @@ sudo systemctl enable --now camera-stream
 
 在「直播」开始或停止录制；关闭网页不会中止录制。在直播页点侧边栏「录像库」可在浮动窗口回看，直播保持连接。停止后可选择片段回看、拖动进度、下载 MP4 或确认删除。录像为无声 H.264/MP4，单段最多 30 分钟；空间不足会停止本段，旧录像不会被自动删除。强制关机时可能留下尚未封装的隐藏 H.264 文件。
 
+在直播页可打开「看家模式」。默认关闭，手动开启后记住设置，服务重启时自动恢复；开启后无需保持网页打开。它约每 0.65 秒抽样已有摄像头画面，连续检测到大范围变化后才录像，约 12 秒无明显变化便保存。它不会回录触发前的画面，也不做人脸或人物识别。录像库标明「手动录制」或「安防录制」。已有手动录像不会被安防打断，关闭看家模式只停止安防触发的录像。
+
+录像库可按天查看录像时间线：蓝色是手动录像，橙色是安防录像。点击片段或拖动滑块，跳到设备当天的实际录制时间；空白时段表示没有录像。时间线不会拼接、重编码或改动原文件。
+
 ## 可选：无线设置
 
 只支持由 NetworkManager 管理的 wlan0，以及 WPA2/WPA3 个人网络或开放网络。安装可选依赖 python3-dbus，并把 pilens_wifi_helper.py 安装为 root 所有的 /usr/local/sbin/pilens-wifi（0755）。通过 visudo 给服务用户仅授权此准确路径及 start、status、confirm、rollback 四个参数，不要授权整个 shell 或无参数限制的 sudo。重启服务后出现「无线网络」入口。
@@ -66,4 +70,4 @@ sudo systemctl enable --now camera-stream
 
 ## 测试
 
-在开发机装 Flask 和 FFmpeg，运行 python3 -m unittest -v。录像测试使用合成视频，无需摄像头；网络事务测试使用模拟器，不改主机网络。
+在开发机装 Flask、Pillow 和 FFmpeg，运行 python3 -m unittest -v。录像测试使用合成视频，无需摄像头；网络事务测试使用模拟器，不改主机网络。

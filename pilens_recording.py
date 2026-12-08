@@ -12,8 +12,9 @@ from pathlib import Path
 
 from flask import abort, redirect, render_template_string, send_from_directory
 from pilens_ui import RECORDINGS_TEMPLATE
+from pilens_timeline import parse_day, ranges
 
-NAME = re.compile(r"\d{8}-\d{6}-[a-f0-9]{8}\.mp4", re.ASCII)
+NAME = re.compile(r"\d{8}-\d{6}-[a-f0-9]{8}(?:-motion)?\.mp4", re.ASCII)
 RESERVE = 512 * 1024 * 1024
 
 
@@ -48,6 +49,7 @@ class Recorder:
         self.state = "idle"
         self.message = ""
         self.started = None
+        self.source = None
         self.stop_event = None
         self.revision = secrets.token_hex(6)
 
@@ -60,7 +62,13 @@ class Recorder:
         with self.lock:
             return self.state, self.message, int(time.monotonic() - self.started) if self.started else 0
 
-    def start(self):
+    def activity(self):
+        with self.lock:
+            return self.state, self.source
+
+    def start(self, source="manual"):
+        if source not in {"manual", "motion"}:
+            raise ValueError("Unknown recording source")
         with self.lock:
             if self.state != "idle":
                 return "已有录制任务正在进行"
@@ -72,15 +80,18 @@ class Recorder:
                     return "设备剩余空间不足，无法开始录制"
             except OSError:
                 return "无法写入设备上的录制目录"
-            name = datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(4)
+            name = datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(4) + ("-motion" if source == "motion" else "")
             self.stop_event = threading.Event()
+            self.source = source
             self.state, self.message, self.started = "starting", "", time.monotonic()
             threading.Thread(target=self._run, args=(name, self.stop_event), daemon=True,
                              name="pilens-recorder").start()
             return None
 
-    def stop(self):
+    def stop(self, source=None):
         with self.lock:
+            if source is not None and source != self.source:
+                return
             if self.state in {"starting", "recording"}:
                 self.state = "finalizing"
                 self.stop_event.set()
@@ -138,7 +149,7 @@ class Recorder:
             except OSError:
                 logging.getLogger(__name__).warning("Could not clean temporary recording")
             with self.lock:
-                self.state, self.message, self.started = "idle", reason, None
+                self.state, self.message, self.started, self.source = "idle", reason, None, None
 
     def bump_revision(self):
         with self.lock:
@@ -196,7 +207,7 @@ def add_recording_routes(app, recorder, logged_in, csrf):
         chosen = request.args.get("clip")
         selected = next((entry for entry in rows if entry[0] == chosen), rows[0] if rows else None)
         return render_template_string(RECORDINGS_TEMPLATE, entries=rows, selected=selected, count=len(entries),
-                                      active="clips", revision=revision, embed=request.args.get("embed")=="1", free=free, page=page, prev=prev, more=more,
+                                      active="clips", revision=revision, timeline_day=selected[1][:10] if selected else datetime.now().date().isoformat(), embed=request.args.get("embed")=="1", free=free, page=page, prev=prev, more=more,
                                       csrf_token=session["csrf_token"])
 
     @app.get("/api/recordings/library")
@@ -212,6 +223,19 @@ def add_recording_routes(app, recorder, logged_in, csrf):
         return {"entries": entries[(page-1)*30:page*30], "revision":revision, "page":page,
                 "count":len(entries), "free":free, "prev":page>1, "more":page*30<len(entries),
                 "selected_exists":bool(selected and recorder.file(selected))}
+
+    @app.get("/api/recordings/timeline")
+    def recording_timeline():
+        if not logged_in():
+            abort(401)
+        try:
+            day = parse_day(request.args.get("day"))
+        except ValueError:
+            return {"error": "日期无效"}, 400
+        revision = recorder.revision
+        if request.args.get("rev") == revision:
+            return "", 304
+        return {"day":day.isoformat(), "revision":revision, "clips":ranges(recorder, day)}
 
     @app.get("/api/recordings/status")
     def recording_status():
