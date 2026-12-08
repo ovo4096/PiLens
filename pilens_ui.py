@@ -658,31 +658,33 @@ WIFI_TEMPLATE = _apply_wifi(WIFI_TEMPLATE)
 LOGIN_TEMPLATE = LOGIN_TEMPLATE.replace("<body>", '<body class="mac-login">', 1).replace("</head>", _MAC_CSS + "</head>", 1)
 
 _DOCK = """
-<section id="recordingsDock" class="mac-dock" hidden aria-labelledby="dockTitle">
+<dialog id="recordingsDock" class="mac-dock" aria-labelledby="dockTitle">
   <header class="mac-dock-bar">
-    <h2 id="dockTitle">录像库</h2>
+    <h2 id="dockTitle">""" + _symbol("clips") + """录像库</h2>
     <div class="mac-actions">
       <a class="button" href="/recordings" target="_blank" rel="noopener" title="在新标签页打开录像库">新标签页</a>
-      <button type="button" id="closeRecordingsDock" title="收起录像库">收起</button>
+      <button type="button" class="mac-dock-close" id="closeRecordingsDock" title="关闭录像库" aria-label="关闭录像库">×</button>
     </div>
   </header>
   <iframe id="recordingsFrame" title="录像库回看面板" referrerpolicy="same-origin"></iframe>
-</section>
+</dialog>
 """
 _DOCK_CSS = """
 <style>
-.mac-dual{min-width:0}
-.mac-dual[data-open=true]{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,39%);gap:12px;align-items:start}
-.mac-dual[data-open=true] .mac-live .viewport{max-height:min(57dvh,620px)}
-.mac-dock{border:var(--bar-line);background:var(--panel);border-radius:13px;overflow:hidden;min-width:0}
-.mac-dock-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:var(--bar-line);background:var(--glass)}
-.mac-dock iframe{display:block;width:100%;height:min(72dvh,740px);min-height:240px;border:0;background:var(--panel)}
-@media(max-width:1080px){
- .mac-dual[data-open=true]{display:block}
- .mac-dual[data-open=true] .mac-live .viewport{max-height:33dvh;min-height:100px}
- .mac-dual[data-open=true] .mac-dock{margin-top:8px}
- .mac-dock iframe{height:36dvh;min-height:175px}
- .mac-dual[data-open=true] .mac-live-foot{padding:4px 3px}
+
+/* Modeless so the monitor behind it remains interactive. */
+.mac-dock{position:fixed;left:auto;top:clamp(72px,12dvh,110px);right:clamp(12px,3vw,40px);bottom:auto;margin:0;z-index:8;width:min(700px,calc(100vw - 26px));max-width:none;max-height:none;padding:0;color:var(--ink);border:var(--bar-line);background:var(--panel);border-radius:16px;overflow:hidden;box-shadow:0 12px 50px #0005,0 1px 6px #0002}
+.mac-dock:not([open]){display:none}
+.mac-dock-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-bottom:var(--bar-line);background:var(--glass);cursor:grab;touch-action:none}
+.mac-dock-bar:active{cursor:grabbing}
+.mac-dock-bar h2{display:flex;align-items:center;gap:8px}
+.mac-dock-bar .mac-icon{color:var(--accent)}
+.mac-dock .mac-dock-close{width:35px;min-height:35px;border-radius:50%;padding:0;font-size:21px;line-height:1;font-weight:400}
+.mac-dock iframe{display:block;width:100%;height:min(66dvh,640px);min-height:200px;border:0;background:var(--panel)}
+@media(max-width:760px){
+ .mac-dock{left:8px;right:8px;top:auto;bottom:max(68px,calc(env(safe-area-inset-bottom) + 60px));width:auto}
+ .mac-dock iframe{height:43dvh;min-height:175px}
+ .mac-dock-bar{cursor:default;touch-action:auto}
 }
 body.mac-embed .mac-app{display:block;margin:0;padding:0;min-height:unset}
 body.mac-embed .mac-sidebar{display:none}
@@ -701,15 +703,14 @@ body.mac-embed .uc-player-head,body.mac-embed .uc-list-head,body.mac-embed .uc-a
 _DOCK_JS = """
 <script>
 (() => {
-  const pane=document.getElementById('recordingsDock'), layout=document.getElementById('monitorLayout');
-  if(!pane || !layout) return;
+  const pane=document.getElementById('recordingsDock');
+  if(!pane || typeof pane.show!=='function') return;
   const frame=document.getElementById('recordingsFrame'), close=document.getElementById('closeRecordingsDock');
   const trigger=document.querySelector('[data-open-recordings]');
   if(!trigger) return;
   function hide() {
-    if(pane.hidden) return;
-    pane.hidden=true;
-    layout.dataset.open='false';
+    if(!pane.open) return;
+    pane.close();
     trigger.setAttribute('aria-expanded','false');
     frame.removeAttribute('src'); // stops playback in the dock; does not touch the live <img>
     trigger.focus({preventScroll:true});
@@ -717,14 +718,29 @@ _DOCK_JS = """
   trigger.addEventListener('click',e=>{
     if(e.button!==0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    if(!pane.hidden){hide();return;}
-    layout.dataset.open='true';
-    pane.hidden=false;
+    if(pane.open){hide();return;}
+    pane.show();
     trigger.setAttribute('aria-expanded','true');
     if(!frame.hasAttribute('src')) frame.src='/recordings?embed=1';
     close.focus({preventScroll:true});
   });
   close.addEventListener('click',hide);
+  const grip=pane.querySelector('.mac-dock-bar');
+  let drag=null;
+  grip.addEventListener('pointerdown',e=>{
+    if(!e.isPrimary||e.pointerType!=='mouse'||e.button!==0||e.target.closest('a,button')||window.innerWidth<=760)return;
+    const rect=pane.getBoundingClientRect();
+    drag={id:e.pointerId,x:e.clientX-rect.left,y:e.clientY-rect.top};
+    grip.setPointerCapture(e.pointerId);
+  });
+  grip.addEventListener('pointermove',e=>{
+    if(!drag||e.pointerId!==drag.id)return;
+    const x=Math.max(6,Math.min(window.innerWidth-pane.offsetWidth-6,e.clientX-drag.x));
+    const y=Math.max(6,Math.min(window.innerHeight-pane.offsetHeight-6,e.clientY-drag.y));
+    Object.assign(pane.style,{left:x+'px',top:y+'px',right:'auto',bottom:'auto'});
+  });
+  grip.addEventListener('lostpointercapture',()=>{drag=null;});
+  window.addEventListener('resize',()=>{['top','left','right','bottom'].forEach(k=>pane.style.removeProperty(k));});
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&!e.defaultPrevented&&!document.querySelector('#previewMore[open]')) hide();
   });
@@ -748,9 +764,7 @@ if(window.parent!==window){
 DASHBOARD_TEMPLATE = DASHBOARD_TEMPLATE.replace(
     '<a href="/recordings">', '<a href="/recordings" target="_blank" rel="noopener" data-open-recordings aria-controls="recordingsDock" aria-expanded="false">', 1
 ).replace(
-    '<section class="panel mac-live"', '<div class="mac-dual" id="monitorLayout" data-open="false"><section class="panel mac-live"',1
-).replace(
-    '</section>\n<details class="mac-details"', '</section>' + _DOCK + '</div>\n<details class="mac-details"',1
+    '</section>\n<details class="mac-details"', '</section>' + _DOCK + '\n<details class="mac-details"',1
 ).replace("</head>", _DOCK_CSS + "</head>", 1).replace("</body>", _DOCK_JS + "</body>", 1)
 
 RECORDINGS_TEMPLATE = RECORDINGS_TEMPLATE.replace(
