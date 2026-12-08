@@ -1,239 +1,282 @@
-import io
-import os
+"""PiLens: one hardware encoder, a latest-frame buffer, and a browser UI."""
 import hmac
-import hashlib
+import io
 import logging
-import socket
+import os
+import secrets
 import threading
-from threading import Condition
-from flask import Flask, Response, request, redirect, make_response
-from picamera2 import Picamera2
-from picamera2.encoders import MJPEGEncoder
-from picamera2.outputs import FileOutput
+import time
+from collections import deque
+from dataclasses import dataclass
+from datetime import timedelta
+from logging.handlers import RotatingFileHandler
 
-# ====== 日志配置 ======
-LOG_FILE = os.environ.get('CAMERA_LOG', 'camera_access.log')
-logger = logging.getLogger('camera')
-logger.setLevel(logging.INFO)
+from flask import Flask, Response, jsonify, redirect, render_template_string, request, session
 
-def setup_logging():
-    from logging.handlers import RotatingFileHandler
-    handler = RotatingFileHandler(LOG_FILE, maxBytes=5*1024*1024, backupCount=3, encoding='utf-8')
-    handler.setFormatter(logging.Formatter('%(asctime)s | %(message)s', datefmt='%Y-%m-%d %H:%M:%S'))
-    logger.addHandler(handler)
-    console = logging.StreamHandler()
-    console.setFormatter(logging.Formatter('%(asctime)s | %(message)s', datefmt='%H:%M:%S'))
-    logger.addHandler(console)
+from pilens_ui import DASHBOARD_TEMPLATE, LOGIN_TEMPLATE
 
-setup_logging()
 
-# ====== 可配置项 ======
-PASSWORD = os.environ.get('CAMERA_PASSWORD', 'password')
-HOST = os.environ.get('CAMERA_HOST', '0.0.0.0')
-PORT = int(os.environ.get('CAMERA_PORT', '9000'))
-SECRET = os.urandom(16).hex()
+@dataclass(frozen=True)
+class Profile:
+    width: int
+    height: int
+    fps: int
+    bitrate: int
 
-def make_token(password):
-    return hmac.new(SECRET.encode(), password.encode(), hashlib.sha256).hexdigest()
 
-app = Flask(__name__)
+# IMX219 2x2 binned 4:3 sensor mode, with no field-of-view crop.
+PROFILES = {
+    "low-latency": Profile(1280, 960, 30, 16_000_000),
+    "balanced": Profile(1640, 1232, 25, 24_000_000),
+    "detail": Profile(1640, 1232, 20, 32_000_000),
+}
+MAX_FRAME_AGE_S = 2.0
 
-class StreamingOutput(io.BufferedIOBase):
-    def __init__(self):
-        self.frame = None
-        self.condition = Condition()
+
+@dataclass(frozen=True)
+class Frame:
+    seq: int
+    at: float
+    jpeg: bytes
+
+
+class FrameHub(io.BufferedIOBase):
+    def __init__(self, clock=time.monotonic, max_viewers=8):
+        self.clock = clock
+        self.condition = threading.Condition()
+        self.latest = None
+        self.history = deque(maxlen=121)
+        self.seq = 0
+        self.viewers = 0
+        self.max_viewers = max_viewers
+        self.camera_error = False
+
+    def writable(self):
+        return True
 
     def write(self, buf):
-        with self.condition:
-            self.frame = buf
-            self.condition.notify_all()
+        jpeg = bytes(buf)
+        # The hardware encoder sends complete MJPEG frames through FileOutput.
+        if len(jpeg) >= 4 and jpeg[:2] == b"\xff\xd8" and jpeg[-2:] == b"\xff\xd9":
+            with self.condition:
+                at = self.clock()
+                self.seq += 1
+                self.latest = Frame(self.seq, at, jpeg)
+                self.history.append(at)
+                self.camera_error = False
+                self.condition.notify_all()
         return len(buf)
 
-picam2 = Picamera2()
+    def fresh(self):
+        with self.condition:
+            if self.latest and self.clock() - self.latest.at <= MAX_FRAME_AGE_S:
+                return self.latest
+            return None
 
-config = picam2.create_video_configuration(
-    main={
-        "size": (1640, 1232),
-        "format": "YUV420"
-    },
-    sensor={
-        "output_size": (1640, 1232),  # IMX219 Mode 1: 2x2 binning 全视野，无裁剪
-    },
-    controls={
-        "FrameRate": 20.0,
-        "NoiseReductionMode": 1,       # fast 降噪，GPU 加速，低光下明显改善 IMX219 噪点
-        "Sharpness": 1.5,              # IMX219 2x2 binning 后稍软，补偿锐度
-        "AwbEnable": True,
-        "AeEnable": True,              # 显式开启自动曝光
-        "AeMeteringMode": 0,           # 中央加权测光
-        "Saturation": 1.1,             # IMX219 色彩偏淡，微调
-    },
-    buffer_count=4                     # Pi Zero 512MB 内存有限，4 帧够用且降低延迟
-)
+    def next_after(self, seq):
+        with self.condition:
+            def ready():
+                return self.camera_error or (
+                    self.latest is not None and self.latest.seq > seq
+                    and self.clock() - self.latest.at <= MAX_FRAME_AGE_S
+                )
 
-picam2.configure(config)
-output = StreamingOutput()
+            self.condition.wait_for(ready, timeout=MAX_FRAME_AGE_S)
+            if not ready() or self.camera_error:
+                return None
+            return self.latest
 
-def start_streaming():
-    encoder = MJPEGEncoder(bitrate=20000000)  # GPU 硬编码，不增加 CPU 负担
-    picam2.start_recording(encoder, FileOutput(output))
+    def failed(self):
+        with self.condition:
+            self.camera_error = True
+            self.condition.notify_all()
 
-def check_auth():
-    return request.cookies.get('token') == make_token(PASSWORD)
+    def acquire_viewer(self):
+        with self.condition:
+            if self.viewers >= self.max_viewers:
+                return False
+            self.viewers += 1
+            return True
 
-def client_ip():
-    return request.headers.get('X-Forwarded-For', request.remote_addr)
+    def release_viewer(self):
+        with self.condition:
+            self.viewers -= 1
 
-@app.route('/login', methods=['GET', 'POST'])
-def login():
-    error = ''
-    if request.method == 'POST':
-        pwd = request.form.get('password', '')
-        if hmac.compare_digest(pwd, PASSWORD):
-            logger.info(f'{client_ip()} | 登录成功')
-            resp = make_response(redirect('/'))
-            resp.set_cookie('token', make_token(PASSWORD), httponly=True, samesite='Strict', max_age=86400*30)
-            return resp
-        logger.warning(f'{client_ip()} | 登录失败 - 密码错误')
-        error = '密码错误'
-    else:
-        logger.info(f'{client_ip()} | 访问登录页')
-    return f'''<!DOCTYPE html>
-<html lang="zh"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>登录</title>
-<style>
-*{{margin:0;padding:0;box-sizing:border-box}}
-body{{background:#000;color:#fff;font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh}}
-form{{background:rgba(255,255,255,.08);padding:32px;border-radius:12px;min-width:280px}}
-h2{{margin-bottom:16px;font-size:20px;text-align:center}}
-input{{width:100%;padding:10px 12px;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:rgba(255,255,255,.1);color:#fff;font-size:15px;margin-bottom:12px;outline:none}}
-input:focus{{border-color:rgba(59,130,246,.6)}}
-button{{width:100%;padding:10px;border:none;border-radius:8px;background:rgba(59,130,246,.7);color:#fff;font-size:15px;cursor:pointer}}
-button:active{{background:rgba(59,130,246,.9)}}
-.err{{color:#f87171;font-size:13px;margin-bottom:8px;text-align:center}}
-</style></head><body>
-<form method="post"><h2>Camera</h2>
-{"<p class=err>"+error+"</p>" if error else ""}
-<input type="password" name="password" placeholder="请输入密码" autofocus>
-<button type="submit">进入</button></form></body></html>'''
+    def status(self):
+        with self.condition:
+            age = self.clock() - self.latest.at if self.latest else None
+            recent = [t for t in self.history if self.clock() - t <= 3.0]
+            seconds = recent[-1] - recent[0] if len(recent) > 1 else 0
+            return dict(
+                ready=age is not None and age <= MAX_FRAME_AGE_S and not self.camera_error,
+                frame_age_ms=round(age * 1000) if age is not None else None,
+                measured_fps=round((len(recent) - 1) / seconds, 1) if seconds > 0 else None,
+                viewers=self.viewers, jpeg_bytes=len(self.latest.jpeg) if self.latest else None,
+                camera_error=self.camera_error,
+            )
 
-@app.route('/')
-def index():
-    if not check_auth():
-        logger.info(f'{client_ip()} | 未认证访问首页 -> 跳转登录')
-        return redirect('/login')
-    logger.info(f'{client_ip()} | 查看直播')
-    return '''<!DOCTYPE html>
-<html lang="zh">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Camera</title>
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:system-ui,-apple-system,sans-serif;color:#fff;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-#container{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
-#stream{display:block;max-width:100%;max-height:100%;object-fit:contain;transition:transform .3s ease}
-#controls{position:fixed;bottom:env(safe-area-inset-bottom,0);left:0;right:0;display:flex;justify-content:center;gap:12px;padding:14px;z-index:10;background:linear-gradient(transparent,rgba(0,0,0,.7))}
-#controls button{background:rgba(255,255,255,.15);color:#fff;border:none;border-radius:8px;padding:10px 16px;font-size:14px;cursor:pointer;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:background .2s;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center}
-#controls button:hover,#controls button:active{background:rgba(255,255,255,.3)}
-#controls button.active{background:rgba(59,130,246,.6)}
-@media(max-width:480px){#controls{gap:8px;padding:10px 8px}#controls button{padding:8px 12px;font-size:13px}}
-</style>
-</head>
-<body>
-<div id="container">
-    <img id="stream" src="/stream" alt="Live">
-</div>
-<div id="controls">
-    <button id="btnRotate" title="旋转">&#x21BB; 旋转</button>
-    <button id="btnFull" title="全屏">&#x26F6; 全屏</button>
-</div>
-<script>
-(function(){
-    const img=document.getElementById('stream');
-    const container=document.getElementById('container');
-    const btnRotate=document.getElementById('btnRotate');
-    const btnFull=document.getElementById('btnFull');
-    let rotation=0;
 
-    function applyTransform(){
-        const r=rotation%360;
-        const isVertical=(r===90||r===270);
-        if(isVertical){
-            const cw=container.clientWidth;
-            const ch=container.clientHeight;
-            const ratio=Math.min(ch/img.naturalWidth,cw/img.naturalHeight)||1;
-            const scale=Math.min(ratio,1);
-            img.style.transform='rotate('+r+'deg) scale('+scale+')';
-            img.style.maxWidth=container.clientHeight+'px';
-            img.style.maxHeight=container.clientWidth+'px';
-        }else{
-            img.style.transform='rotate('+r+'deg)';
-            img.style.maxWidth='100%';
-            img.style.maxHeight='100%';
-        }
-    }
+def setup_logging(app):
+    path = os.environ.get("CAMERA_LOG", "camera_access.log")
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    app.logger.setLevel(logging.INFO)
+    if path:
+        try:
+            handler = RotatingFileHandler(path, maxBytes=512_000, backupCount=3, encoding="utf-8")
+        except OSError:
+            app.logger.warning("无法打开访问日志；继续使用系统日志")
+        else:
+            handler.setFormatter(fmt)
+            app.logger.addHandler(handler)
 
-    btnRotate.addEventListener('click',function(){
-        rotation=(rotation+90)%360;
-        applyTransform();
-    });
 
-    btnFull.addEventListener('click',function(){
-        const el=document.documentElement;
-        if(!document.fullscreenElement&&!document.webkitFullscreenElement){
-            (el.requestFullscreen||el.webkitRequestFullscreen).call(el);
-        }else{
-            (document.exitFullscreen||document.webkitExitFullscreen).call(document);
-        }
-    });
+def create_app(hub=None, password=None, mode=None):
+    app = Flask(__name__)
+    mode = mode or os.environ.get("CAMERA_MODE", "balanced")
+    if mode not in PROFILES:
+        raise ValueError("CAMERA_MODE must be low-latency, balanced or detail")
+    profile = PROFILES[mode]
+    hub = hub or FrameHub()
+    password = os.environ.get("CAMERA_PASSWORD", "password") if password is None else password
+    app.config.update(
+        SECRET_KEY=os.environ.get("CAMERA_SECRET") or secrets.token_hex(32),
+        MAX_CONTENT_LENGTH=8192,
+        SESSION_COOKIE_NAME="pilens_session",
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("CAMERA_COOKIE_SECURE") == "1",
+        PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+        SESSION_REFRESH_EACH_REQUEST=False,
+    )
 
-    document.addEventListener('fullscreenchange',function(){
-        btnFull.classList.toggle('active',!!document.fullscreenElement);
-        setTimeout(applyTransform,100);
-    });
-    document.addEventListener('webkitfullscreenchange',function(){
-        btnFull.classList.toggle('active',!!document.webkitFullscreenElement);
-        setTimeout(applyTransform,100);
-    });
+    @app.after_request
+    def headers(response):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        if request.path == "/stream":
+            response.headers["X-Accel-Buffering"] = "no"
+        return response
 
-    window.addEventListener('resize',function(){setTimeout(applyTransform,50)});
-    img.addEventListener('load',applyTransform);
-})();
-</script>
-</body>
-</html>'''
+    def logged_in():
+        return session.get("authorized") is True
 
-@app.route('/stream')
-def stream():
-    if not check_auth():
-        logger.warning(f'{client_ip()} | 未认证访问流 -> 拒绝')
-        return Response('Unauthorized', 401)
-    logger.info(f'{client_ip()} | 开始拉流')
-    def generate():
-        while True:
-            with output.condition:
-                output.condition.wait()
-                frame = output.frame
-            if frame:
-                yield (b'--frame\r\n'
-                       b'Content-Type: image/jpeg\r\n\r\n' + frame + b'\r\n')
-    return Response(generate(), mimetype='multipart/x-mixed-replace; boundary=frame')
+    def csrf():
+        supplied = request.form.get("csrf_token", "")
+        wanted = session.get("csrf_token")
+        return bool(wanted and hmac.compare_digest(supplied.encode(), wanted.encode()))
 
-def get_local_ip():
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            if not csrf():
+                return render_template_string(LOGIN_TEMPLATE, error="页面已过期，请刷新后重新登录。",
+                                              csrf_token=session.get("csrf_token")), 403
+            if hmac.compare_digest(request.form.get("password", "").encode(), password.encode()):
+                session.clear()
+                session.update(authorized=True, csrf_token=secrets.token_hex(24))
+                session.permanent = True
+                app.logger.info("%s 登录成功", request.remote_addr)
+                return redirect("/", code=303)
+            app.logger.warning("%s 登录失败", request.remote_addr)
+            return render_template_string(LOGIN_TEMPLATE, error="密码不正确。",
+                                          csrf_token=session["csrf_token"]), 401
+        if logged_in():
+            return redirect("/")
+        session.setdefault("csrf_token", secrets.token_hex(24))
+        return render_template_string(LOGIN_TEMPLATE, error=None, csrf_token=session["csrf_token"])
+
+    @app.post("/logout")
+    def logout():
+        if not csrf():
+            return Response("Forbidden", status=403)
+        session.clear()
+        return redirect("/login", code=303)
+
+    @app.get("/")
+    def index():
+        if not logged_in():
+            return redirect("/login")
+        return render_template_string(DASHBOARD_TEMPLATE, csrf_token=session["csrf_token"])
+
+    @app.get("/api/status")
+    def status():
+        if not logged_in():
+            return jsonify(error="unauthorized"), 401
+        return jsonify(mode=mode, width=profile.width, height=profile.height, fps=profile.fps, **hub.status())
+
+    @app.get("/snapshot.jpg")
+    def snapshot():
+        if not logged_in():
+            return Response("Unauthorized", status=401)
+        frame = hub.fresh()
+        if frame is None:
+            return Response("Camera not ready", status=503)
+        return Response(frame.jpeg, mimetype="image/jpeg", headers={"X-Frame-Sequence": str(frame.seq)})
+
+    @app.get("/stream")
+    def stream():
+        if not logged_in():
+            return Response("Unauthorized", status=401)
+        first = hub.fresh()
+        if first is None:
+            return Response("Camera not ready", status=503)
+        if not hub.acquire_viewer():
+            return Response("Too many viewers", status=503, headers={"Retry-After": "3"})
+        app.logger.info("%s 开始实时预览", request.remote_addr)
+
+        def generate():
+            frame = first
+            while frame is not None:
+                meta = (f"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {len(frame.jpeg)}\r\n"
+                        f"X-Frame-Sequence: {frame.seq}\r\n\r\n").encode("ascii")
+                yield meta
+                yield frame.jpeg
+                yield b"\r\n"
+                # Slow clients skip versions instead of accumulating an application queue.
+                frame = hub.next_after(frame.seq)
+        response = Response(generate(), mimetype="multipart/x-mixed-replace; boundary=frame")
+        response.call_on_close(hub.release_viewer)
+        return response
+
+    return app
+
+
+def start_camera(hub, profile, log):
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(('8.8.8.8', 80))
-        ip = s.getsockname()[0]
-        s.close()
-    except Exception:
-        ip = '127.0.0.1'
-    return ip
+        from picamera2 import Picamera2
+        from picamera2.encoders import MJPEGEncoder
+        from picamera2.outputs import FileOutput
 
-if __name__ == '__main__':
-    threading.Thread(target=start_streaming, daemon=True).start()
-    ip = get_local_ip()
-    print(f"🌐 浏览器打开: http://{ip}:{PORT}")
-    app.run(host=HOST, port=PORT, debug=False)
+        camera = Picamera2()
+        configuration = camera.create_video_configuration(
+            main={"size": (profile.width, profile.height), "format": "YUV420"},
+            sensor={"output_size": (1640, 1232), "bit_depth": 10},
+            controls={"FrameRate": float(profile.fps), "NoiseReductionMode": 1,
+                      "Sharpness": 1.6, "AwbEnable": True, "AeEnable": True,
+                      "AeMeteringMode": 0, "Saturation": 1.1},
+            buffer_count=3, queue=False,
+        )
+        camera.configure(configuration)
+        camera.start_recording(MJPEGEncoder(bitrate=profile.bitrate), FileOutput(hub))
+        log.info("相机启动：%sx%s @ %s fps，编码目标 %s Mbps",
+                 profile.width, profile.height, profile.fps, profile.bitrate // 1_000_000)
+        return camera
+    except Exception:
+        log.exception("摄像头启动失败")
+        hub.failed()
+        return None
+
+
+if __name__ == "__main__":
+    mode = os.environ.get("CAMERA_MODE", "balanced")
+    hub = FrameHub()
+    app = create_app(hub=hub, mode=mode)
+    setup_logging(app)
+    camera = start_camera(hub, PROFILES[mode], app.logger)
+    if camera is None:
+        raise SystemExit(1)
+    app.run(host=os.environ.get("CAMERA_HOST", "0.0.0.0"),
+            port=int(os.environ.get("CAMERA_PORT", "9000")),
+            debug=False, use_reloader=False, threaded=True)
