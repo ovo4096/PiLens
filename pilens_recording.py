@@ -189,7 +189,7 @@ def add_recording_routes(app, recorder, logged_in, csrf):
         chosen = request.args.get("clip")
         selected = next((entry for entry in rows if entry[0] == chosen), rows[0] if rows else None)
         return render_template_string(RECORDINGS_TEMPLATE, entries=rows, selected=selected, count=len(entries),
-                                      active="clips", free=free, page=page, prev=prev, more=more,
+                                      active="clips", embed=request.args.get("embed")=="1", free=free, page=page, prev=prev, more=more,
                                       csrf_token=session["csrf_token"])
 
     @app.get("/api/recordings/status")
@@ -245,4 +245,4 @@ def add_recording_routes(app, recorder, logged_in, csrf):
             flash("删除失败，请检查设备权限")
         else:
             flash("已删除这段录制")
-        return redirect(url_for("recordings"), 303)
+        return redirect(url_for("recordings", embed=1 if request.args.get("embed")=="1" else None), 303)

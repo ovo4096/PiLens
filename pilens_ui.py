@@ -621,7 +621,7 @@ def _apply_live(markup):
     markup = markup.replace('</aside></div></main>', '</details></main>', 1)
     script = """<script>
 const moreMenu=document.getElementById('previewMore');
-moreMenu.addEventListener('keydown',e=>{if(e.key==='Escape'){moreMenu.open=false;moreMenu.querySelector('summary').focus();}});
+moreMenu.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();moreMenu.open=false;moreMenu.querySelector('summary').focus();}});
 document.addEventListener('pointerdown',e=>{if(!moreMenu.contains(e.target))moreMenu.open=false;});
 </script>"""
     return _apply_shell(markup.replace("</body>",script+"</body>",1), "live")
@@ -656,3 +656,113 @@ DASHBOARD_TEMPLATE = _apply_live(DASHBOARD_TEMPLATE)
 RECORDINGS_TEMPLATE = _apply_clips(RECORDINGS_TEMPLATE)
 WIFI_TEMPLATE = _apply_wifi(WIFI_TEMPLATE)
 LOGIN_TEMPLATE = LOGIN_TEMPLATE.replace("<body>", '<body class="mac-login">', 1).replace("</head>", _MAC_CSS + "</head>", 1)
+
+_DOCK = """
+<section id="recordingsDock" class="mac-dock" hidden aria-labelledby="dockTitle">
+  <header class="mac-dock-bar">
+    <h2 id="dockTitle">录像库</h2>
+    <div class="mac-actions">
+      <a class="button" href="/recordings" target="_blank" rel="noopener" title="在新标签页打开录像库">新标签页</a>
+      <button type="button" id="closeRecordingsDock" title="收起录像库">收起</button>
+    </div>
+  </header>
+  <iframe id="recordingsFrame" title="录像库回看面板" referrerpolicy="same-origin"></iframe>
+</section>
+"""
+_DOCK_CSS = """
+<style>
+.mac-dual{min-width:0}
+.mac-dual[data-open=true]{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,39%);gap:12px;align-items:start}
+.mac-dual[data-open=true] .mac-live .viewport{max-height:min(57dvh,620px)}
+.mac-dock{border:var(--bar-line);background:var(--panel);border-radius:13px;overflow:hidden;min-width:0}
+.mac-dock-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:var(--bar-line);background:var(--glass)}
+.mac-dock iframe{display:block;width:100%;height:min(72dvh,740px);min-height:240px;border:0;background:var(--panel)}
+@media(max-width:1080px){
+ .mac-dual[data-open=true]{display:block}
+ .mac-dual[data-open=true] .mac-live .viewport{max-height:33dvh;min-height:100px}
+ .mac-dual[data-open=true] .mac-dock{margin-top:8px}
+ .mac-dock iframe{height:36dvh;min-height:175px}
+ .mac-dual[data-open=true] .mac-live-foot{padding:4px 3px}
+}
+body.mac-embed .mac-app{display:block;margin:0;padding:0;min-height:unset}
+body.mac-embed .mac-sidebar{display:none}
+body.mac-embed .mac-main{padding:9px}
+body.mac-embed .mac-bar{top:0;margin:0 0 8px;min-height:auto;box-shadow:none;padding:7px 10px}
+body.mac-embed h1{font-size:14px}
+body.mac-embed .mac-bar-title small,body.mac-embed .mac-mobile-logout{display:none!important}
+body.mac-embed .uc-layout{display:flex;flex-direction:column;gap:8px}
+body.mac-embed .uc-layout>*{width:100%}
+body.mac-embed .uc-player{order:0}
+body.mac-embed .uc-list{order:1}
+body.mac-embed .uc-player video{max-height:215px;aspect-ratio:16/9}
+body.mac-embed .uc-player-head,body.mac-embed .uc-list-head,body.mac-embed .uc-actions{padding:7px 10px}
+</style>
+"""
+_DOCK_JS = """
+<script>
+(() => {
+  const pane=document.getElementById('recordingsDock'), layout=document.getElementById('monitorLayout');
+  if(!pane || !layout) return;
+  const frame=document.getElementById('recordingsFrame'), close=document.getElementById('closeRecordingsDock');
+  const trigger=document.querySelector('[data-open-recordings]');
+  if(!trigger) return;
+  function hide() {
+    if(pane.hidden) return;
+    pane.hidden=true;
+    layout.dataset.open='false';
+    trigger.setAttribute('aria-expanded','false');
+    frame.removeAttribute('src'); // stops playback in the dock; does not touch the live <img>
+    trigger.focus({preventScroll:true});
+  }
+  trigger.addEventListener('click',e=>{
+    if(e.button!==0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if(!pane.hidden){hide();return;}
+    layout.dataset.open='true';
+    pane.hidden=false;
+    trigger.setAttribute('aria-expanded','true');
+    if(!frame.hasAttribute('src')) frame.src='/recordings?embed=1';
+    close.focus({preventScroll:true});
+  });
+  close.addEventListener('click',hide);
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!e.defaultPrevented&&!document.querySelector('#previewMore[open]')) hide();
+  });
+  window.addEventListener('message',e=>{
+    if(e.origin===window.location.origin && e.source===frame.contentWindow &&
+       e.data==='pilens:close-recordings-dock') hide();
+  });
+})();
+</script>
+"""
+_DOCK_CHILD_JS = """
+<script>
+if(window.parent!==window){
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!document.querySelector('dialog[open]'))
+      window.parent.postMessage('pilens:close-recordings-dock',window.location.origin);
+  });
+}
+</script>
+"""
+DASHBOARD_TEMPLATE = DASHBOARD_TEMPLATE.replace(
+    '<a href="/recordings">', '<a href="/recordings" target="_blank" rel="noopener" data-open-recordings aria-controls="recordingsDock" aria-expanded="false">', 1
+).replace(
+    '<section class="panel mac-live"', '<div class="mac-dual" id="monitorLayout" data-open="false"><section class="panel mac-live"',1
+).replace(
+    '</section>\n<details class="mac-details"', '</section>' + _DOCK + '</div>\n<details class="mac-details"',1
+).replace("</head>", _DOCK_CSS + "</head>", 1).replace("</body>", _DOCK_JS + "</body>", 1)
+
+RECORDINGS_TEMPLATE = RECORDINGS_TEMPLATE.replace(
+    '<body class="">', '<body class="{% if embed %}mac-embed{% endif %}">',1
+).replace(
+    "page=page,clip=name", "page=page,clip=name,embed=1 if embed else None"
+).replace(
+    "page=page-1", "page=page-1,embed=1 if embed else None"
+).replace(
+    "page=page+1", "page=page+1,embed=1 if embed else None"
+).replace(
+    "url_for('recording_delete',name=selected[0])", "url_for('recording_delete',name=selected[0],embed=1 if embed else None)"
+).replace(
+    '<a class="button" href="/">前往直播</a>', '{% if not embed %}<a class="button" href="/">前往直播</a>{% endif %}'
+).replace("</head>", _DOCK_CSS + "</head>",1).replace("</body>", _DOCK_CHILD_JS + "</body>",1)

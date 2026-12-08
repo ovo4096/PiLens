@@ -48,6 +48,12 @@ class RecordingTests(unittest.TestCase):
         token = self.sign_in()
         self.assertIn("recControl", self.client.get("/").get_data(as_text=True))
         self.assertIn("还没有录像", self.client.get("/recordings").get_data(as_text=True))
+        self.assertIn('id="recordingsDock"', self.client.get("/").get_data(as_text=True))
+        self.assertEqual(self.client.get("/recordings").headers["X-Frame-Options"], "DENY")
+        dock = self.client.get("/recordings?embed=1")
+        self.assertEqual(dock.headers["X-Frame-Options"], "SAMEORIGIN")
+        self.assertEqual(dock.headers["Content-Security-Policy"], "frame-ancestors 'self'")
+        self.assertIn('class="mac-embed"', dock.get_data(as_text=True))
         self.assertEqual(self.client.post("/recordings/start").status_code, 403)
         self.assertEqual(self.client.post("/recordings/start", data=token).status_code, 303)
         self.state("recording")
@@ -57,6 +63,8 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(self.client.post("/recordings/stop", data=token).status_code, 303)
         self.state("idle")
         name = self.rec.files()[0][0][0]
+        dock = self.client.get("/recordings?embed=1").get_data(as_text=True)
+        self.assertIn("embed=1#clipPlayer", dock)
         path = self.rec.file(name)
         probe = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name",
                                          "-of", "default=nw=1:nk=1", str(path)], text=True)
