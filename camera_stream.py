@@ -143,6 +143,8 @@ def create_app(hub=None, password=None, mode=None, recorder=None, wifi=None):
     if not password:
         raise ValueError("Set CAMERA_PASSWORD before starting PiLens")
     app.config.update(
+        PILENS_WIFI_UI=wifi is not None,
+        PILENS_RECORDING_UI=recorder is not None,
         SECRET_KEY=os.environ.get("CAMERA_SECRET") or secrets.token_hex(32),
         MAX_CONTENT_LENGTH=8192,
         SESSION_COOKIE_NAME="pilens_session",

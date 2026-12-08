@@ -148,8 +148,12 @@ class Recorder:
                         info = path.stat()
                     except FileNotFoundError:
                         continue
-                    entries.append((path.name, datetime.fromtimestamp(info.st_mtime).strftime("%Y-%m-%d %H:%M"),
-                                    round(info.st_size / 1048576, 1)))
+                    try:
+                        recorded_at = datetime.strptime(path.name[:15], "%Y%m%d-%H%M%S")
+                    except ValueError:
+                        recorded_at = datetime.fromtimestamp(info.st_mtime)
+                    size = f"{info.st_size / 1024:.0f} KB" if info.st_size < 1048576 else f"{info.st_size / 1048576:.1f} MB"
+                    entries.append((path.name, recorded_at.strftime("%Y-%m-%d %H:%M:%S"), size))
             return sorted(entries, reverse=True), round(shutil.disk_usage(self.directory).free / 1073741824, 1)
         except OSError:
             return [], None

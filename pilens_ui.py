@@ -102,7 +102,7 @@ dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:any
 
 </div>
 <p class="hint" id="recLiveNote" role="status"></p>
-<p class="hint muted" id="hint" role="status">旋转和镜像仅影响当前预览，不改变快照和其他设备的画面。</p>
+<p class="hint muted" id="hint" role="status"></p>
 <noscript><p class="hint">预览操作需要 JavaScript。<a class="button" href="/stream">直接打开视频流</a></p></noscript>
 </section>
 <aside class="panel" aria-labelledby="status-title">
@@ -116,7 +116,7 @@ dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:any
 <div class="metric"><dt>最新帧大小</dt><dd id="bytes">—</dd></div>
 </dl>
 <p class="side-note muted">帧龄由设备测量，不代表端到端播放延迟。</p>
-<a id="signIn" class="button" href="/login" hidden>重新登录</a>
+
 </aside></div></main>
 <script>
 "use strict";
@@ -310,7 +310,7 @@ RECORDINGS_TEMPLATE = _HEAD + "<title>录像 · PiLens</title>" + _BASE + _RECOR
 {% if entries %}
 <div class="uc-layout">
 <section class="uc-player" aria-labelledby="currentClip" id="clipPlayer">
-<div class="uc-player-head"><div><h2 id="currentClip">{{ selected[1] }}</h2><small>{{ selected[2] }} MB · MP4</small></div></div>
+<div class="uc-player-head"><div><h2 id="currentClip">{{ selected[1] }}</h2><small>{{ selected[2] }} · MP4</small></div></div>
 <video id="recordingVideo" src="{{ url_for('recording_media',name=selected[0]) }}" controls playsinline preload="metadata"></video>
 <div class="uc-actions">
 <a class="button" href="{{ url_for('recording_media',name=selected[0],download=1) }}">下载 MP4</a>
@@ -320,7 +320,7 @@ RECORDINGS_TEMPLATE = _HEAD + "<title>录像 · PiLens</title>" + _BASE + _RECOR
 <div class="uc-list-head"><h2 id="clipsList">设备录像</h2><span>共 {{ count }} 段</span></div>
 <ol>{% for name, date, size in entries %}<li><a class="uc-clip" href="{{ url_for('recordings',page=page,clip=name) }}#clipPlayer"
 {% if name == selected[0] %}aria-current="true"{% endif %}><span class="uc-icon">""" + _PLAY + """</span>
-<span><strong>{{ date }}</strong><br><small>{{ size }} MB</small></span></a></li>{% endfor %}</ol>
+<span><strong>{{ date }}</strong><br><small>{{ size }}</small></span></a></li>{% endfor %}</ol>
 {% if prev or more %}<div class="uc-actions">{% if prev %}<a class="button" href="{{ url_for('recordings',page=page-1) }}">上一页</a>{% endif %}
 {% if more %}<a class="button" href="{{ url_for('recordings',page=page+1) }}">下一页</a>{% endif %}</div>{% endif %}
 </aside></div>
@@ -435,3 +435,224 @@ document.querySelector('#wifiChange').addEventListener('submit',e=>{if(!confirm(
 <p>在电脑终端运行：</p><p><code>ssh -N -L 127.0.0.1:19001:127.0.0.1:9001 用户名@设备地址</code></p>
 <p>保持终端打开，然后访问 <a href="http://127.0.0.1:19001/wifi">本机安全入口</a>。如果设备使用了其他端口，请替换命令中的 9001。</p></div>
 {% endif %}</section></main></body></html>"""
+
+# Navigation and toolbars share the same shell; video and settings remain opaque.
+_MAC_ICON = {
+    "live": "M4 6h10v12H4z M14 10l6-3v10l-6-3",
+    "clips": "M4 7h16v12H4z M4 10h16 M8 4l4 3m2-3 4 3 M10 13l4 2-4 2z",
+    "wifi": "M3 9a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0m-9 3a4.5 4.5 0 0 1 6 0m-3 3v.05",
+    "logout": "M11 5H5v14h6m-2-7h12m-4-4 4 4-4 4",
+    "expand": "M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5",
+    "dots": "M5 12h.01m7 0h.01m7 0h.01",
+    "download": "M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4",
+    "trash": "M4 7h16m-10-3h4M6 7l1 13h10l1-13M10 10v6m4-6v6",
+    "refresh": "M19 10a7 7 0 1 0-.2 5M19 5v5h-5",
+}
+def _symbol(key):
+    return '<svg class="mac-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + _MAC_ICON[key] + '"/></svg>'
+
+def _navlink(url, title, icon, active):
+    cur = ' aria-current="page"' if active == icon else ''
+    return '<a href="' + url + '"' + cur + '>' + _symbol(icon) + '<span>' + title + '</span></a>'
+
+def _sidebar(active):
+    return (
+        '<aside class="mac-sidebar" aria-label="PiLens"><a class="mac-brand" href="/">' + _MARK +
+        '<span><strong>PiLens</strong><small>摄像头控制台</small></span></a><nav aria-label="主导航">' +
+        '<div class="mac-group">监看</div>' + _navlink("/", "实时画面", "live", active) +
+        '{% if config.get("PILENS_RECORDING_UI") %}' + _navlink("/recordings", "录像库", "clips", active) + '{% endif %}' +
+        '{% if config.get("PILENS_WIFI_UI") %}<div class="mac-group">设备</div>' +
+        _navlink("/wifi", "无线网络", "wifi", active) + '{% endif %}</nav>' +
+        '<form class="mac-account" action="/logout" method="post">' + _CSRF +
+        '<button type="submit" title="退出登录">' + _symbol("logout") +
+        '<span>退出登录</span></button></form></aside>'
+    )
+
+_MAC_CSS = """
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#f3f4f6;--panel:#fff;--ink:#16171a;--muted:#626770;--edge:#dce0e6;
+  --mint:#137b51;--warn:#8d5600;--bad:#b42332;--accent:#0959c7;--sel:#dceafa;
+  --glass:rgba(246,247,250,.88);--sub:#f0f2f4;--btn:#fff;--cast:0 5px 22px #191e2910;
+  --bar-line:1px solid color-mix(in srgb,var(--edge),transparent 10%);
+}
+@media(prefers-color-scheme:dark){:root{
+  --bg:#18191c;--panel:#242629;--ink:#f2f3f5;--muted:#b1b5bc;--edge:#404348;
+  --mint:#82d6a7;--warn:#efd192;--bad:#ff9da6;--accent:#90bdff;--sel:#263d61;
+  --glass:rgba(39,41,46,.93);--sub:#2d3035;--btn:#303338;--cast:0 6px 24px #0003;
+}}
+body{background:var(--bg);font:-apple-system-body;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC",sans-serif;font-size:14px;line-height:1.5;color:var(--ink)}
+a{color:var(--accent)}
+h1,h2,strong{font-weight:640}
+h1{font-size:21px;line-height:1.28;letter-spacing:-.022em}
+h2{font-size:15px;letter-spacing:-.01em}
+small,.muted{color:var(--muted)}
+button,.button{min-height:37px;border:var(--bar-line);border-radius:9px;background:var(--btn);color:var(--ink);padding:6px 11px}
+button:hover,.button:hover{background:var(--sub)}
+button:disabled{cursor:default;color:var(--muted)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mac-icon{width:19px;height:19px;flex:none;vertical-align:middle}
+.mac-app{width:min(1600px,100%);margin:auto;display:grid;grid-template-columns:218px minmax(0,1fr);min-height:100dvh;gap:10px;padding:14px;align-items:start}
+.mac-sidebar{position:sticky;top:14px;min-height:calc(100dvh - 28px);display:flex;flex-direction:column;padding:14px 10px 10px;gap:18px;background:var(--glass);border:var(--bar-line);border-radius:18px;box-shadow:var(--cast);backdrop-filter:blur(14px)}
+.mac-brand{display:flex;gap:9px;align-items:center;padding:5px 6px;color:var(--ink);text-decoration:none;line-height:1.25}
+.mac-brand strong{display:block;font-size:17px;letter-spacing:-.025em}
+.mac-brand small{display:block;margin-top:3px;font-size:11px}
+.mac-brand .mark,.identity .mark{background:#1764d1;color:#fff;border-color:#ffffff31;border-radius:11px;box-shadow:0 1px 5px #0b58b633}
+.mac-brand .mark{width:34px;height:34px}.mac-brand .mark svg{width:21px;height:21px}
+.mac-sidebar nav{display:grid;gap:3px}
+.mac-group{padding:11px 10px 3px;font-size:11px;font-weight:660;color:var(--muted)}
+.mac-sidebar nav a,.mac-account button{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:8px;color:var(--ink);text-decoration:none;min-height:35px}
+.mac-sidebar nav a .mac-icon{color:var(--accent)}
+.mac-sidebar nav a[aria-current=page]{background:var(--sel);font-weight:640}
+.mac-sidebar nav a:hover:not([aria-current=page]),.mac-account button:hover{background:var(--sub)}
+.mac-account{margin-top:auto}.mac-account button{background:transparent;border:0;width:100%;justify-content:flex-start;color:var(--muted)}
+.mac-main{min-width:0;margin:0;width:100%;padding:0;max-width:none}
+.mac-bar{position:sticky;top:14px;z-index:2;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:9px 18px;padding:12px 15px;background:var(--glass);border:var(--bar-line);border-radius:14px;backdrop-filter:blur(14px);box-shadow:var(--cast);min-height:60px;margin-bottom:14px}
+.mac-bar-title small{display:block;margin-top:3px;font-size:12px}
+.mac-actions,.mac-settings-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.mac-actions form{margin:0}.mac-actions .icon-only{width:37px;padding:0}
+.mac-actions .uc-rec{background:var(--btn);color:var(--ink);border:var(--bar-line);font-weight:650}
+.mac-actions .uc-rec[data-state=recording],.mac-actions .uc-rec[data-state=starting]{background:var(--bad);border-color:transparent;color:#fff}
+@media(prefers-color-scheme:dark){.mac-actions .uc-rec[data-state=recording],.mac-actions .uc-rec[data-state=starting]{color:#2c1316}}
+.mac-actions .uc-rec[data-state=recording] .uc-rec-dot{background:currentColor;border-radius:2px}
+.mac-more{position:relative}
+.mac-more summary{width:37px;height:37px;display:grid;place-items:center;cursor:pointer;list-style:none;border:var(--bar-line);background:var(--btn);border-radius:9px}
+.mac-more summary::-webkit-details-marker{display:none}
+.mac-menu{position:absolute;right:0;top:calc(100% + 7px);min-width:155px;border:var(--bar-line);border-radius:11px;background:var(--panel);padding:4px;box-shadow:0 8px 26px #0003}
+.mac-menu button,.mac-menu a{width:100%;justify-content:flex-start;border:0;background:transparent}
+.mac-menu button:hover,.mac-menu a:hover{background:var(--sub)}
+.mac-live{overflow:clip;border:0;background:transparent;box-shadow:none}
+.mac-live .viewport{background:#08090b;border-radius:13px;width:100%;aspect-ratio:4/3;max-height:calc(100dvh - 170px);min-height:190px}
+.mac-live .viewport:fullscreen{max-height:none;border-radius:0}
+.mac-live-foot{padding:9px 3px;display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
+.mac-live-foot .badge{color:var(--muted)}
+.mac-live-foot .badge[data-state=live]{color:var(--mint)}
+.mac-live-foot .badge[data-state=warn]{color:var(--warn)}
+.mac-live-foot .badge[data-state=error]{color:var(--bad)}
+.mac-live #recLiveNote{padding:0;color:var(--bad);font-size:12px}
+.mac-live #hint{padding:0;max-width:38rem}
+.mac-live #hint:empty{display:none}
+.mac-live-foot #signIn{margin:0}
+.mac-live .overlay{background:#17191de6;color:#fff;border-color:#41454d}
+.mac-details{border:var(--bar-line);border-radius:12px;background:var(--panel);margin-top:7px}
+.mac-details summary{cursor:pointer;padding:10px 14px;color:var(--muted);font-weight:620}
+.mac-details dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
+.mac-details .metric{min-width:0}
+.uc-layout{grid-template-columns:minmax(190px,265px) minmax(0,1fr);align-items:start;gap:12px}
+.uc-list{grid-column:1;grid-row:1}
+.uc-player{grid-column:2;grid-row:1}
+.uc-list,.uc-player{background:var(--panel);border:var(--bar-line);border-radius:13px}
+.uc-player video{background:#08090b;max-height:65dvh}
+.uc-list ol{padding:6px}
+.uc-list-head,.uc-player-head{padding:12px 15px}
+.uc-clip{padding:8px 10px}
+.uc-clip:hover,.uc-clip[aria-current=true]{background:var(--sel);border-color:transparent}
+.uc-icon{color:var(--accent);background:var(--sub)}
+.uc-actions .danger{color:var(--bad)}
+.uc-dialog{background:var(--panel);border:var(--bar-line)}
+.uc-dialog .danger{color:#fff;background:#a82f3b}
+.mac-empty{grid-column:auto}
+.mac-settings{max-width:690px}
+.mac-settings .uc-player-head{border-bottom:var(--bar-line)}
+.mac-settings .net-form{max-width:none;gap:0;padding:2px 16px 16px}
+.mac-settings .net-form label{grid-template-columns:minmax(120px,1fr) minmax(0,1.4fr);align-items:center;padding:10px 0;border-bottom:var(--bar-line);color:var(--ink)}
+.mac-settings .net-form input:not([type=checkbox]),.mac-settings .net-form select{background:var(--sub);color:var(--ink);border:var(--bar-line);padding:6px 10px}
+.mac-settings .net-form .check{display:flex}
+.mac-settings .net-form button[type=submit]{justify-self:end;margin-top:12px;background:#1463cc;color:#fff;border:1px solid transparent}
+.mac-settings .net-form label[hidden]{display:none}
+.mac-settings .net-copy{font-size:13px;color:var(--muted);padding-inline:16px}
+.mac-login{background:var(--bg)}
+.mac-login .card{background:var(--panel);border:var(--bar-line);box-shadow:var(--cast);border-radius:17px}
+.mac-login input[type=password]{background:var(--sub);color:var(--ink);border:var(--bar-line);border-radius:8px}
+.mac-login .primary{background:#1463cc;color:white;border:0}
+.mac-login .primary:hover{background:#0959bf}
+@media(max-width:1020px){.mac-app{grid-template-columns:176px minmax(0,1fr)}}
+@media(max-width:760px){
+ .mac-app{display:block;padding:8px 10px 80px}
+ .mac-sidebar{position:fixed;z-index:3;top:auto;inset:auto max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));min-height:0;padding:4px;gap:0;border-radius:16px}
+ .mac-sidebar nav{display:flex;justify-content:space-around;gap:4px}
+ .mac-sidebar nav a{flex:1;min-height:51px;flex-direction:column;justify-content:center;gap:2px;font-size:11px;padding:4px 2px}
+ .mac-brand,.mac-group{display:none}
+ .mac-account{position:absolute;top:-50px;right:3px;margin:0;display:none}
+ .mac-bar{top:8px;padding:10px 11px;min-height:54px;margin-bottom:10px}
+ .mac-bar h1{font-size:19px}.mac-bar-title small{font-size:11px}
+ .mac-live .viewport{max-height:65dvh}
+ .uc-layout{display:flex;flex-direction:column}
+ .uc-layout>*{width:100%}
+ .uc-player{order:0}.uc-list{order:1}
+ .mac-details dl{grid-template-columns:1fr}
+ .mac-settings .net-form label{grid-template-columns:1fr;gap:3px}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ .mac-sidebar,.mac-bar{backdrop-filter:none;background:var(--panel);border-color:var(--muted)}
+}
+</style>
+"""
+
+def _apply_shell(markup, section, body_class=""):
+    from re import sub
+    markup = sub(r'<header class="(?:top|uc-header)">.*?</header>', "", markup, count=1, flags=16)
+    markup = sub(r'<nav class="uc-nav".*?</nav>', "", markup, count=1, flags=16)
+    markup = sub(r'<body><main class="(?:shell|uc-shell)">', '<body class="' + body_class + '"><div class="mac-app">' +
+                 _sidebar(section) + '<main id="appMain" class="mac-main">', markup, count=1)
+    markup = markup.replace("</main>", "</main></div>", 1)
+    return markup.replace("</head>", _MAC_CSS + "</head>", 1)
+
+def _apply_live(markup):
+    from re import search, sub
+    record = search(r'{% if recording_enabled %}<form id="liveRecord".*?</form>{% endif %}', markup, flags=16).group()
+    footer = '''<div class="mac-live-foot"><div class="badge" id="feedState" role="status"><span class="dot" aria-hidden="true"></span><span id="feedLabel">正在连接</span></div><p id="recLiveNote" role="status"></p><a id="signIn" class="button" href="/login" hidden>重新登录</a></div>'''
+    toolbar = '''<header class="mac-bar"><div class="mac-bar-title"><h1 id="preview-title">实时画面</h1><small>摄像头</small></div><div class="mac-actions">''' + record + '''
+<button class="icon-only" id="fullscreen" type="button" title="全屏" aria-label="全屏">''' + _symbol("expand") + '''</button>
+<details class="mac-more" id="previewMore"><summary aria-label="更多预览操作" title="更多">''' + _symbol("dots") + '''</summary><div class="mac-menu">
+<a class="button" href="/snapshot.jpg" target="_blank" rel="noopener">打开快照</a>
+<button id="rotate" type="button">旋转 90°</button><button id="mirror" type="button" aria-pressed="false">镜像</button>
+<button id="reconnect" type="button">重新连接</button>
+<form method="post" action="/logout">''' + _CSRF + '''<button type="submit">退出登录</button></form>
+</div></details></div></header>'''
+    markup = sub(r'<div class="panel-title"><h2 id="preview-title">.*?</div></div>', '', markup, count=1, flags=16)
+    markup = sub(r'<div class="controls".*?</div>\s*<p class="hint" id="recLiveNote" role="status"></p>', footer, markup, count=1, flags=16)
+    markup = markup.replace('<div class="grid"><section class="panel" aria-labelledby="preview-title">', toolbar +
+                            '<section class="panel mac-live" aria-labelledby="preview-title">', 1)
+    markup = markup.replace('<aside class="panel" aria-labelledby="status-title">', '<details class="mac-details" aria-labelledby="status-title">', 1)
+    markup = markup.replace('<div class="panel-title"><h2 id="status-title">设备状态</h2><small id="update">等待更新</small></div>',
+                            '<summary id="status-title">设备信息 <small id="update">等待更新</small></summary>', 1)
+    markup = markup.replace('</aside></div></main>', '</details></main>', 1)
+    script = """<script>
+const moreMenu=document.getElementById('previewMore');
+moreMenu.addEventListener('keydown',e=>{if(e.key==='Escape'){moreMenu.open=false;moreMenu.querySelector('summary').focus();}});
+document.addEventListener('pointerdown',e=>{if(!moreMenu.contains(e.target))moreMenu.open=false;});
+</script>"""
+    return _apply_shell(markup.replace("</body>",script+"</body>",1), "live")
+
+def _apply_clips(markup):
+    from re import sub
+    bar = '''<header class="mac-bar"><div class="mac-bar-title"><h1>录像库</h1><small>保存在此设备</small></div>
+<div class="mac-actions">{% if entries %}<a class="button" href="{{ url_for('recording_media',name=selected[0],download=1) }}">''' + _symbol("download") + '''下载</a>
+<button class="icon-only danger" type="button" id="openDelete" aria-label="删除当前录像" title="删除当前录像">''' + _symbol("trash") + '''</button>{% endif %}
+<form method="post" action="/logout" class="mac-mobile-logout">''' + _CSRF + '''<button type="submit" class="icon-only" aria-label="退出登录">''' + _symbol("logout") + '''</button></form>
+</div></header>'''
+    markup = sub(r'<div class="uc-title">.*?</span>{% endif %}</div>', bar, markup, count=1, flags=16)
+    markup = sub(r'<div class="uc-actions">\s*<a class="button" href="{{ url_for\(\'recording_media\',name=selected\[0\],download=1\) }}">下载 MP4</a>.*?</div></section>',
+                 '<div class="uc-actions uc-actions-status">可用空间：{{ free if free is not none else "未知" }}{% if free is not none %} GB{% endif %}</div></section>',
+                 markup, count=1, flags=16)
+    markup = markup.replace('class="uc-player uc-empty"', 'class="uc-player uc-empty mac-empty"')
+    return _apply_shell(markup, "clips")
+
+def _apply_wifi(markup):
+    from re import sub
+    head = '''<header class="mac-bar"><div class="mac-bar-title"><h1>无线网络</h1><small>设备设置</small></div>
+<div class="mac-actions"><a class="button icon-only" href="/wifi" title="刷新状态" aria-label="刷新状态">''' + _symbol("refresh") + '''</a>
+<form method="post" action="/logout" class="mac-mobile-logout">''' + _CSRF + '''<button type="submit" class="icon-only" aria-label="退出登录">''' + _symbol("logout") + '''</button></form>
+</div></header>'''
+    markup = sub(r'<div class="uc-title"><div><h1>无线网络</h1>.*?</div></div>', head, markup, count=1, flags=16)
+    markup = markup.replace('<section class="uc-player">', '<section class="uc-player mac-settings">', 1)
+    markup = markup.replace('<a class="button" href="/wifi">刷新状态</a></div>', '</div>', 1)
+    return _apply_shell(markup, "wifi")
+
+_MAC_CSS = _MAC_CSS.replace("@media(max-width:1020px)",".mac-mobile-logout{display:none!important}@media(max-width:760px){.mac-mobile-logout{display:block!important}}@media(max-width:1020px)")
+DASHBOARD_TEMPLATE = _apply_live(DASHBOARD_TEMPLATE)
+RECORDINGS_TEMPLATE = _apply_clips(RECORDINGS_TEMPLATE)
+WIFI_TEMPLATE = _apply_wifi(WIFI_TEMPLATE)
+LOGIN_TEMPLATE = LOGIN_TEMPLATE.replace("<body>", '<body class="mac-login">', 1).replace("</head>", _MAC_CSS + "</head>", 1)
