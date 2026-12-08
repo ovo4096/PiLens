@@ -64,18 +64,40 @@ class WifiSetup:
         return True
 
 
-def secure_credentials():
-    if request.is_secure:
-        return True
+def peer_address():
     try:
         peer = ipaddress.ip_address(request.remote_addr)
         if isinstance(peer, ipaddress.IPv6Address) and peer.ipv4_mapped:
-            peer = peer.ipv4_mapped
-        if peer.is_loopback and request.host.split(":")[0].lower() in {"localhost", "127.0.0.1"}:
-            return True
-        return os.environ.get("CAMERA_WIFI_ALLOW_LAN_HTTP") == "1" and any(peer in net for net in LAN_NETS)
+            return peer.ipv4_mapped
+        return peer
     except (ValueError, TypeError):
+        return None
+
+
+def verified_https():
+    if request.is_secure:
+        return True
+    # A local TLS-terminating proxy must preserve Host and overwrite—not append to—
+    # X-Forwarded-Proto. Trust exactly the configured hostname, only via loopback.
+    proxy_host = os.environ.get("CAMERA_WIFI_LOCAL_HTTPS_HOST", "").strip().lower()
+    peer = peer_address()
+    return bool(proxy_host and proxy_host in {request.host.lower(), request.host.lower().removesuffix(":443")}
+                and peer is not None and peer.is_loopback and request.headers.get("X-Forwarded-Proto") == "https")
+
+
+def secure_credentials():
+    if verified_https():
+        return True
+    peer = peer_address()
+    if peer is None:
         return False
+    proxy_host = os.environ.get("CAMERA_WIFI_LOCAL_HTTPS_HOST", "").strip().lower()
+    host = request.host.split(":")[0].lower()
+    if proxy_host and host == proxy_host:
+        return False
+    if peer.is_loopback and host in {"localhost", "127.0.0.1"}:
+        return True
+    return os.environ.get("CAMERA_WIFI_ALLOW_LAN_HTTP") == "1" and any(peer in net for net in LAN_NETS)
 
 
 def add_wifi_routes(app, setup, logged_in, csrf):
@@ -84,7 +106,7 @@ def add_wifi_routes(app, setup, logged_in, csrf):
         if not logged_in():
             return redirect("/login")
         return render_template_string(WIFI_TEMPLATE, active="wifi", status=setup.status(),
-                                      safe=secure_credentials(), plain_http=not request.is_secure, csrf_token=session["csrf_token"])
+                                      safe=secure_credentials(), plain_http=not verified_https(), csrf_token=session["csrf_token"])
 
     @app.post("/wifi/<action>")
     def wifi_action(action):

@@ -102,3 +102,28 @@ class WifiTests(unittest.TestCase):
             self.assertEqual(client.post("/wifi/start",data={**fields,"csrf_token":"token"},environ_overrides=net).status_code,303)
             self.assertEqual(client.post("/wifi/start",data={**fields,"csrf_token":"token"},
                                          environ_overrides={"REMOTE_ADDR":"198.51.100.3"}).status_code,403)
+
+    def test_local_https_proxy_trust_is_explicit(self):
+        class Fixture:
+            def status(self): return {"state":"idle"}
+            def begin(self, data): return True
+
+        client=create_app(password="fixture-test-password", wifi=Fixture()).test_client()
+        with client.session_transaction() as s:
+            s["authorized"]=True
+            s["csrf_token"]="token"
+        form={"ssid":"fixture","password":"fixture-key","security":"wpa-psk","csrf_token":"token"}
+        host="https-proxy.example.test"
+        sid=client.get_cookie("pilens_session")
+        client.set_cookie("pilens_session",sid.value,domain=host,origin_only=False)
+        client.set_cookie("pilens_session",sid.value,domain="other.example.test")
+        hdr={"Host":host,"X-Forwarded-Proto":"https"}
+        with patch.dict("os.environ",{"CAMERA_WIFI_LOCAL_HTTPS_HOST":host,"CAMERA_WIFI_ALLOW_LAN_HTTP":"1"}):
+            page=client.get("/wifi",headers=hdr)
+            self.assertIn(b'id="wifiChange"',page.data)
+            self.assertEqual(client.post("/wifi/start",data=form,headers=hdr).status_code,303)
+            self.assertEqual(client.post("/wifi/start",data=form,headers={**hdr,"X-Forwarded-Proto":"http"}).status_code,403)
+            self.assertEqual(client.post("/wifi/start",data=form,headers={**hdr,"X-Forwarded-Proto":"https,http"}).status_code,403)
+            self.assertEqual(client.post("/wifi/start",data=form,headers={**hdr,"Host":"other.example.test"}).status_code,403)
+            self.assertEqual(client.post("/wifi/start",data=form,headers=hdr,
+                                         environ_overrides={"REMOTE_ADDR":"192.168.10.22"}).status_code,403)
