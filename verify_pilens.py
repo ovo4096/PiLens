@@ -40,7 +40,7 @@ def signin():
                 t = re.search(rb'name="csrf_token" value="([a-f0-9]+)"', login.read())
             assert t is not None
             data = urllib.parse.urlencode({"csrf_token": t[1].decode(),
-                                          "password": env.get(b"CAMERA_PASSWORD", b"password").decode()}).encode()
+                                          "password": env.get(b"CAMERA_PASSWORD", b"").decode()}).encode()
             with browser.open(url + "/login", data, timeout=3) as response:
                 assert b"/api/status" in response.read()
             with browser.open(url + "/api/status", timeout=3) as response:

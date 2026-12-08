@@ -1,89 +1,69 @@
 # PiLens
 
-树莓派 Zero + Camera Module 2 (IMX219) 实时视频流服务。浏览器直接观看，支持手机和电脑。
-
-## 功能
-
-- MJPEG 实时视频流（硬件编码，仍有网络传输和 HTTP 开销）
-- IMX219 全视野无裁剪输出（1640×1232, 2×2 binning）
-- 针对 IMX219 优化的画质参数（降噪、锐化、色彩校正）
-- 密码登录鉴权（Cookie 持久化，30 天免登录）
-- 中文监看界面：旋转、镜像、全屏、实时快照、手动重连
-- 查看目标与实测帧率、当前观看数和服务端帧龄（帧龄不等同于屏幕端到端延迟）
-- 慢客户端跳过旧帧；新连接优先使用最新完整帧
-- 保持画面比例，不拉伸
-- 移动端适配（安全区域、触控优化）
-- 访问日志记录（自动轮转）
-- systemd 开机自启
-
-## 硬件要求
-
-- Raspberry Pi Zero（或更高型号）
-- Raspberry Pi Camera Module 2（IMX219）
+树莓派相机监看和本地录像。浏览器直接看直播、发起录像、回看与下载，无需云端存储。主要针对 Raspberry Pi Zero 2 W 和 Camera Module 2（IMX219）。
 
 ## 安装
 
+使用含 Picamera2 的 Raspberry Pi OS：
+
 ```bash
-# 安装依赖
 sudo apt update
-sudo apt install -y python3-picamera2 python3-flask
+sudo apt install python3-picamera2 python3-flask ffmpeg
 ```
 
-## 使用
+开发时可用终端安全地输入管理密码，避免把密码写进命令历史：
 
 ```bash
-# 直接运行
+read -rsp 'PiLens password: ' CAMERA_PASSWORD; echo
+export CAMERA_PASSWORD
 python3 camera_stream.py
-
-# 自定义密码
-CAMERA_PASSWORD=yourpass python3 camera_stream.py
+unset CAMERA_PASSWORD
 ```
 
-启动后终端会显示访问地址，浏览器打开即可。
+默认端口为 9000。只应在可信内网使用，外部访问请走可信 VPN 或配置 HTTPS。不要直接暴露到公网。建议使用独立强密码，没有默认密码。
 
-## 环境变量
+### systemd
 
-| 变量 | 说明 | 默认值 |
-|------|------|--------|
-| `CAMERA_PASSWORD` | 登录密码 | `password` |
-| `CAMERA_HOST` | 监听地址 | `0.0.0.0` |
-| `CAMERA_PORT` | 监听端口 | `9000` |
-| `CAMERA_LOG` | 日志文件路径 | `camera_access.log` |
-| `CAMERA_MODE` | 低延迟 / 均衡 / 画质：`low-latency` / `balanced` / `detail` | `balanced` |
-| `CAMERA_SECRET` | 可选的长期 Flask 签名密钥；不设置时重启后需重新登录 | 随机 |
-| `CAMERA_COOKIE_SECURE` | 已有 HTTPS 反代时设 `1`，纯局域网 HTTP 保持关闭 | `0` |
-
-均衡档为 1640×1232、25 fps、24 Mbps；低延迟档为 1280×960、30 fps、16 Mbps；画质档为 1640×1232、20 fps、32 Mbps。以上均为编码设置目标，不是实际流量或显示延迟保证。三个预设保持 4:3 视野。
-
-## 开机自启
+仓库里的服务文件是示例。创建专用服务用户，安装应用到 /opt/pilens，在仓库之外准备 root 私有环境文件：
 
 ```bash
-# 编辑 camera-stream.service 中的密码和路径，然后：
-sudo cp camera-stream.service /etc/systemd/system/
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin pilens
+sudo install -d /opt/pilens /etc/pilens
+sudo install -m 0644 camera_stream.py pilens_ui.py pilens_recording.py pilens_wifi.py /opt/pilens/
+sudo touch /etc/pilens/pilens.env
+sudo chmod 0600 /etc/pilens/pilens.env
+sudoedit /etc/pilens/pilens.env
+```
+
+在该环境文件里设置 CAMERA_PASSWORD，然后安装和启动服务。如果你的发行版还要求其他摄像头访问组，请按设备权限配置，而不要让网页进程以 root 运行。
+
+```bash
+sudo install -m 0644 camera-stream.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now camera-stream
 ```
 
-管理命令：
+| 环境变量 | 作用 | 默认 |
+|---|---|---|
+| CAMERA_PASSWORD | 网页管理密码 | 必填 |
+| CAMERA_HOST | 监听地址 | 0.0.0.0 |
+| CAMERA_PORT | 监听端口 | 9000 |
+| CAMERA_MODE | low-latency / balanced / detail | balanced |
+| CAMERA_SECRET | 可选的会话签名密钥 | 每次启动随机生成 |
+| CAMERA_COOKIE_SECURE | 仅允许 HTTPS 会话 Cookie | 0 |
+| CAMERA_RECORDINGS_DIR | 设备端录像目录 | 工作目录下 recordings/ |
+| CAMERA_LOG | 访问日志路径 | 工作目录下 camera_access.log |
 
-```bash
-sudo systemctl status camera-stream   # 查看状态
-sudo systemctl restart camera-stream   # 重启
-journalctl -u camera-stream -f         # 查看系统日志
-```
+## 录像
 
-## 项目结构
+在「直播」开始或停止录制；关闭网页不会中止录制。停止后在「录像」选择片段回看、拖动进度、下载 MP4 或确认删除。录像为无声 H.264/MP4，单段最多 30 分钟；空间不足会停止本段，旧录像不会被自动删除。强制关机时可能留下尚未封装的隐藏 H.264 文件。
 
-```
-camera_stream.py         # 摄像头流与接口
-pilens_ui.py             # 登录与监看界面
-test_camera_stream.py    # 在开发机运行 python -m unittest -v
-deploy_local.sh          # 树莓派原服务升级，失败自动回滚
-verify_pilens.py         # 树莓派实机认证、快照及视频帧健康检查
-camera-stream.service    # systemd 服务文件
-camera_access.log        # 访问日志（运行后自动生成）
-```
+## 可选：无线设置
 
-## License
+只支持由 NetworkManager 管理的 wlan0，以及 WPA2/WPA3 个人网络或开放网络。安装可选依赖 python3-dbus，并把 pilens_wifi_helper.py 安装为 root 所有的 /usr/local/sbin/pilens-wifi（0755）。通过 visudo 给服务用户仅授权此准确路径及 start、status、confirm、rollback 四个参数，不要授权整个 shell 或无参数限制的 sudo。重启服务后出现「无线网络」入口。
 
-MIT
+密码只接受 HTTPS 或经 SSH 加密转发到本机浏览器的请求。试连会断开当前网络；让电脑也加入新网络，重新打开 PiLens 后确认，三分钟未确认即由 NetworkManager 恢复旧网络。该功能不保证新网络已接通互联网，也不处理网页认证或企业 Wi-Fi。
+
+## 测试
+
+在开发机装 Flask 和 FFmpeg，运行 python3 -m unittest -v。录像测试使用合成视频，无需摄像头；网络事务测试使用模拟器，不改主机网络。

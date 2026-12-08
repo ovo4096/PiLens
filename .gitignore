@@ -1,3 +1,13 @@
 __pycache__/
 *.py[cod]
 camera_access.log*
+recordings/
+.pilens-backups/
+.pilens-stage.*/
+.incoming-*/
+.env
+.env.*
+*.pem
+*.key
+*.nmconnection
+.venv/

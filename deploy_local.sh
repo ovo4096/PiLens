@@ -16,29 +16,29 @@ stage=$(mktemp -d "$root/.pilens-stage.XXXXXXXX")
 mkdir -p -- "$root/.pilens-backups"
 backup=$(mktemp -d "$root/.pilens-backups/release.XXXXXXXX")
 printf '%s\n' "$backup"
-for name in camera_stream.py pilens_ui.py; do
+for name in camera_stream.py pilens_ui.py pilens_recording.py pilens_wifi.py; do
  test -f "$incoming/$name" && test ! -L "$incoming/$name"
  cp -- "$incoming/$name" "$stage/$name"
  if test -f "$root/$name"; then cp -p -- "$root/$name" "$backup/$name"; fi
 done
-/usr/bin/python3 -m py_compile "$stage/camera_stream.py" "$stage/pilens_ui.py"
+/usr/bin/python3 -m py_compile "$stage/"*.py
 changed=0; verified=0
 cleanup(){
  code=$?; trap - EXIT
  if ((changed && ! verified)); then
   echo "Health check failed: restoring prior PiLens." >&2
-  for name in camera_stream.py pilens_ui.py; do
+  for name in camera_stream.py pilens_ui.py pilens_recording.py pilens_wifi.py; do
    if test -f "$backup/$name";then cp -p -- "$backup/$name" "$root/$name";else rm -f -- "$root/$name";fi
   done
   sudo -n systemctl restart "$unit" || echo "Check camera-stream service after rollback." >&2
  fi
- rm -f -- "$stage/camera_stream.py" "$stage/pilens_ui.py"
+ rm -f -- "$stage/"*.py
  rmdir -- "$stage" 2>/dev/null || :
  exit "$code"
 }
 trap cleanup EXIT
 changed=1
-for name in camera_stream.py pilens_ui.py; do
+for name in camera_stream.py pilens_ui.py pilens_recording.py pilens_wifi.py; do
  chmod 0644 "$stage/$name"
  mv -f -- "$stage/$name" "$root/$name"
 done

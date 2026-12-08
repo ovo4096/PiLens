@@ -14,6 +14,8 @@ from logging.handlers import RotatingFileHandler
 from flask import Flask, Response, jsonify, redirect, render_template_string, request, session
 
 from pilens_ui import DASHBOARD_TEMPLATE, LOGIN_TEMPLATE
+from pilens_recording import Recorder, add_recording_routes, start_h264
+from pilens_wifi import WifiSetup, add_wifi_routes
 
 
 @dataclass(frozen=True)
@@ -130,14 +132,16 @@ def setup_logging(app):
             app.logger.addHandler(handler)
 
 
-def create_app(hub=None, password=None, mode=None):
+def create_app(hub=None, password=None, mode=None, recorder=None, wifi=None):
     app = Flask(__name__)
     mode = mode or os.environ.get("CAMERA_MODE", "balanced")
     if mode not in PROFILES:
         raise ValueError("CAMERA_MODE must be low-latency, balanced or detail")
     profile = PROFILES[mode]
     hub = hub or FrameHub()
-    password = os.environ.get("CAMERA_PASSWORD", "password") if password is None else password
+    password = os.environ.get("CAMERA_PASSWORD") if password is None else password
+    if not password:
+        raise ValueError("Set CAMERA_PASSWORD before starting PiLens")
     app.config.update(
         SECRET_KEY=os.environ.get("CAMERA_SECRET") or secrets.token_hex(32),
         MAX_CONTENT_LENGTH=8192,
@@ -198,7 +202,7 @@ def create_app(hub=None, password=None, mode=None):
     def index():
         if not logged_in():
             return redirect("/login")
-        return render_template_string(DASHBOARD_TEMPLATE, csrf_token=session["csrf_token"])
+        return render_template_string(DASHBOARD_TEMPLATE, csrf_token=session["csrf_token"], recording_enabled=recorder is not None, wifi_enabled=wifi is not None)
 
     @app.get("/api/status")
     def status():
@@ -240,6 +244,10 @@ def create_app(hub=None, password=None, mode=None):
         response.call_on_close(hub.release_viewer)
         return response
 
+    if recorder is not None:
+        add_recording_routes(app, recorder, logged_in, csrf)
+    if wifi is not None:
+        add_wifi_routes(app, wifi, logged_in, csrf)
     return app
 
 
@@ -272,11 +280,15 @@ def start_camera(hub, profile, log):
 if __name__ == "__main__":
     mode = os.environ.get("CAMERA_MODE", "balanced")
     hub = FrameHub()
-    app = create_app(hub=hub, mode=mode)
+    profile = PROFILES[mode]
+    recorder = Recorder(os.environ.get("CAMERA_RECORDINGS_DIR", "recordings"), profile.fps)
+    wifi = WifiSetup() if os.path.isfile("/usr/local/sbin/pilens-wifi") else None
+    app = create_app(hub=hub, mode=mode, recorder=recorder, wifi=wifi)
     setup_logging(app)
     camera = start_camera(hub, PROFILES[mode], app.logger)
     if camera is None:
         raise SystemExit(1)
+    recorder.capture = lambda path: start_h264(camera, profile, path)
     app.run(host=os.environ.get("CAMERA_HOST", "0.0.0.0"),
             port=int(os.environ.get("CAMERA_PORT", "9000")),
             debug=False, use_reloader=False, threaded=True)

@@ -84,6 +84,7 @@ dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:any
 """ + _MARK + """
 <div><h1>PiLens</h1><p class="muted">实时监看</p></div></div>
 <form method="post" action="/logout">""" + _CSRF + """<button type="submit">退出登录</button></form></header>
+<nav class="uc-nav" aria-label="页面" style="width:max-content;margin-bottom:1rem"><a href="/" aria-current="page">直播</a><a href="/recordings">录像</a>{% if wifi_enabled %}<a href="/wifi">无线网络</a>{% endif %}</nav>
 <div class="grid"><section class="panel" aria-labelledby="preview-title">
 <div class="panel-title"><h2 id="preview-title">摄像头预览</h2><div class="badge" id="feedState" role="status"><span class="dot" aria-hidden="true"></span><span id="feedLabel">正在连接</span></div></div>
 <div class="viewport" id="viewport">
@@ -92,12 +93,15 @@ dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:any
 <button class="exit-fullscreen" id="exitFullscreen" type="button">退出全屏</button>
 </div>
 <div class="controls" aria-label="预览操作">
+{% if recording_enabled %}<form id="liveRecord" method="post" action="/recordings/start">""" + _CSRF + """<button type="submit" class="uc-rec" id="recControl" disabled><span class="uc-rec-dot"></span><span id="recControlLabel">录制</span></button></form>{% endif %}
 <button id="rotate" type="button">旋转 90°</button>
 <button id="mirror" type="button" aria-pressed="false">镜像</button>
 <a class="button" href="/snapshot.jpg" target="_blank" rel="noopener">打开快照</a>
 <button id="fullscreen" type="button">全屏</button>
 <button id="reconnect" type="button">重新连接</button>
+
 </div>
+<p class="hint" id="recLiveNote" role="status"></p>
 <p class="hint muted" id="hint" role="status">旋转和镜像仅影响当前预览，不改变快照和其他设备的画面。</p>
 <noscript><p class="hint">预览操作需要 JavaScript。<a class="button" href="/stream">直接打开视频流</a></p></noscript>
 </section>
@@ -251,3 +255,183 @@ dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:any
 </script>
 </body></html>
 """
+
+_RECORD_CSS = """
+<style>
+.uc-shell{max-width:1180px;margin:auto;padding:clamp(16px,4vw,40px)}
+.uc-nav{display:flex;gap:4px;padding:4px;border:1px solid var(--edge);background:#0d1721;border-radius:12px}
+.uc-nav a{color:var(--muted);text-decoration:none;padding:.45rem .75rem;border-radius:8px;white-space:nowrap}
+.uc-nav [aria-current=page]{background:#223649;color:var(--ink)}
+.uc-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:26px}
+.uc-header .identity p{color:var(--muted);font-size:.78rem}
+.uc-title{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.uc-title p{color:var(--muted);margin-top:.32rem}
+.uc-title .storage{font-size:.82rem;color:var(--muted);white-space:nowrap}
+.uc-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(225px,300px);gap:16px;align-items:start}
+.uc-player,.uc-list{border:1px solid var(--edge);border-radius:14px;overflow:hidden;background:var(--panel);min-width:0}
+.uc-player video{width:100%;aspect-ratio:16/9;background:#060a0f;display:block}
+.uc-player-head,.uc-list-head{padding:16px;border-bottom:1px solid var(--edge);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.uc-list-head span,.uc-actions-status,.uc-empty p{color:var(--muted);font-size:.86rem}
+.uc-list ol{list-style:none;margin:0;padding:6px}
+.uc-list li+li{border-top:1px solid var(--edge)}
+.uc-clip{display:flex;align-items:center;gap:.8rem;padding:.75rem;text-decoration:none;color:var(--ink);border:1px solid transparent;border-radius:10px}
+.uc-clip:hover,.uc-clip[aria-current=true]{background:#192b3b;border-color:#375167}
+.uc-icon{width:32px;height:32px;flex:0 0 32px;display:grid;place-items:center;border-radius:8px;background:#244052;color:var(--mint)}
+.uc-icon svg{width:15px;height:15px}
+.uc-actions{display:flex;padding:13px 16px;gap:8px;align-items:center;flex-wrap:wrap}
+.uc-actions .danger{margin-left:auto;color:var(--bad)}
+.uc-actions form{margin:0}
+#recLiveNote:empty{display:none}
+.uc-empty{padding:42px 20px;text-align:center}
+.uc-empty p{margin:.65rem auto 1rem}
+.uc-dialog{width:min(calc(100% - 2rem),390px);padding:1.35rem;background:#152332;color:var(--ink);border:1px solid #395467;border-radius:14px}
+.uc-dialog::backdrop{background:#04080dcc}
+.uc-dialog p{color:var(--muted);margin:.6rem 0 1rem}
+.uc-dialog footer{display:flex;justify-content:end;gap:8px;flex-wrap:wrap}
+.uc-dialog .danger{background:#7b302f;border-color:#a74644}
+.uc-rec{color:var(--ink);background:#2c2636;border-color:#5d465d;font-weight:700}
+.uc-rec[data-state=recording],.uc-rec[data-state=starting]{color:#ffc1be;background:#48272e;border-color:#9c4a50}
+.uc-rec-dot{width:8px;height:8px;background:#f08086;border-radius:50%;display:inline-block}
+.uc-rec:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:650px){.uc-layout{grid-template-columns:minmax(0,1fr)}.uc-list-head,.uc-player-head{padding:.8rem}.uc-actions{padding:.75rem}}
+</style>
+"""
+_REC_NAV = """<nav class="uc-nav" aria-label="页面"><a href="/" {% if active == 'live' %}aria-current="page"{% endif %}>直播</a>
+<a href="/recordings" {% if active == 'clips' %}aria-current="page"{% endif %}>录像</a>{% if wifi_enabled or active == "wifi" %}<a href="/wifi" {% if active == "wifi" %}aria-current="page"{% endif %}>无线网络</a>{% endif %}</nav>"""
+_PLAY = """<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 2.5v11l8-5.5z"/></svg>"""
+
+RECORDINGS_TEMPLATE = _HEAD + "<title>录像 · PiLens</title>" + _BASE + _RECORD_CSS + """
+</head><body><main class="uc-shell">
+<header class="uc-header"><div class="identity">""" + _MARK + """
+<div><strong>PiLens</strong><p>摄像头管理</p></div></div>""" + _REC_NAV + """</header>
+<div class="uc-title"><div><h1>录像</h1><p>回看保存在树莓派上的视频</p></div>
+{% if free is not none %}<span class="storage">设备可用 {{ free }} GB</span>{% endif %}</div>
+{% for alert in get_flashed_messages() %}<p role="status" class="uc-actions">{{ alert }}</p>{% endfor %}
+{% if entries %}
+<div class="uc-layout">
+<section class="uc-player" aria-labelledby="currentClip" id="clipPlayer">
+<div class="uc-player-head"><div><h2 id="currentClip">{{ selected[1] }}</h2><small>{{ selected[2] }} MB · MP4</small></div></div>
+<video id="recordingVideo" src="{{ url_for('recording_media',name=selected[0]) }}" controls playsinline preload="metadata"></video>
+<div class="uc-actions">
+<a class="button" href="{{ url_for('recording_media',name=selected[0],download=1) }}">下载 MP4</a>
+<button class="danger" type="button" id="openDelete">删除</button>
+</div></section>
+<aside class="uc-list" aria-labelledby="clipsList">
+<div class="uc-list-head"><h2 id="clipsList">设备录像</h2><span>共 {{ count }} 段</span></div>
+<ol>{% for name, date, size in entries %}<li><a class="uc-clip" href="{{ url_for('recordings',page=page,clip=name) }}#clipPlayer"
+{% if name == selected[0] %}aria-current="true"{% endif %}><span class="uc-icon">""" + _PLAY + """</span>
+<span><strong>{{ date }}</strong><br><small>{{ size }} MB</small></span></a></li>{% endfor %}</ol>
+{% if prev or more %}<div class="uc-actions">{% if prev %}<a class="button" href="{{ url_for('recordings',page=page-1) }}">上一页</a>{% endif %}
+{% if more %}<a class="button" href="{{ url_for('recordings',page=page+1) }}">下一页</a>{% endif %}</div>{% endif %}
+</aside></div>
+<dialog id="deleteClip" class="uc-dialog" aria-labelledby="deleteTitle">
+<h2 id="deleteTitle">删除这段录像？</h2><p>{{ selected[1] }} 的录像将从树莓派删除，无法恢复。</p>
+<footer><button type="button" id="cancelDelete" autofocus>取消</button>
+<form method="post" action="{{ url_for('recording_delete',name=selected[0]) }}">""" + _CSRF + """
+<button type="submit" class="danger">删除录像</button></form></footer></dialog>
+<script>
+const d = document.getElementById('deleteClip');
+document.getElementById('openDelete').addEventListener('click', () => d.showModal());
+document.getElementById('cancelDelete').addEventListener('click', () => d.close());
+</script>
+{% else %}
+<section class="uc-player uc-empty"><h2>还没有录像</h2><p>在直播页按「开始录制」。录完的视频会出现在这里。</p><a class="button" href="/">前往直播</a></section>
+{% endif %}
+</main></body></html>"""
+
+_LIVE_RECORD_JS = """
+<script>
+(() => {
+  const form=document.getElementById('liveRecord');
+  if (!form) return;
+  const button=document.getElementById('recControl'), label=document.getElementById('recControlLabel');
+  const note=document.getElementById('recLiveNote');
+  let state='checking', busy=false, timer;
+  function render(value) {
+    state=value.state;
+    label.textContent={idle:'开始录制',starting:'停止录制',recording:'停止录制',finalizing:'正在保存'}[state] || '录制不可用';
+    button.dataset.state=state;
+    button.disabled=busy || !['idle','starting','recording'].includes(state);
+    const sec=value.elapsed||0;
+    const clock=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
+    const message=state==='recording'?'正在录制 · '+clock:state==='starting'?'正在启动录像':state==='finalizing'?'正在保存到树莓派':value.message||'';
+    if (note.textContent!==message) note.textContent=message;
+  }
+  async function poll(){
+    clearTimeout(timer);
+    try {
+      const r=await fetch('/api/recordings/status',{cache:'no-store'});
+      if(!r.ok) throw new Error();
+      if(!busy) render(await r.json());
+    } catch { if(!busy) render({state:'offline'}); }
+    timer=setTimeout(poll,1500);
+  }
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(busy || !['idle','starting','recording'].includes(state)) return;
+    busy=true;button.disabled=true;
+    try {
+      const action=state==='idle'?'start':'stop';
+      const r=await fetch('/recordings/'+action,{method:'POST',body:new URLSearchParams(new FormData(form)),headers:{Accept:'application/json'}});
+      const result=await r.json();
+      if(!r.ok) throw new Error(result.error||'未提交，请重试');
+      busy=false; render(result); poll();
+    } catch (e) {
+      busy=false;
+      button.disabled=false; note.textContent=e.message || '操作失败';
+      clearTimeout(timer);timer=setTimeout(poll,4500);
+    }
+  });
+  poll();
+})();
+</script>
+"""
+
+DASHBOARD_TEMPLATE = DASHBOARD_TEMPLATE.replace("</head>", _RECORD_CSS + "</head>").replace("</body>", _LIVE_RECORD_JS + "</body>")
+
+WIFI_TEMPLATE = _HEAD + "<title>无线网络 · PiLens</title>" + _BASE + _RECORD_CSS + """
+<style>
+.net-form{display:grid;gap:.9rem;max-width:460px;padding:16px}
+.net-form label{display:grid;gap:.28rem;color:var(--muted)}
+.net-form input:not([type=checkbox]),.net-form select{width:100%;padding:.58rem .7rem;background:#0d1721;border:1px solid #3a5163;color:var(--ink);border-radius:8px;font:inherit}
+.net-form .check{display:flex;align-items:center;gap:.55rem}
+.net-copy{padding:0 16px 16px;color:var(--muted)}
+.net-copy p{margin:.55rem 0}
+.net-copy code{overflow-wrap:anywhere;color:var(--ink)}
+</style></head><body><main class="uc-shell">
+<header class="uc-header"><div class="identity">""" + _MARK + """
+<div><strong>PiLens</strong><p>设备管理</p></div></div>""" + _REC_NAV + """</header>
+<div class="uc-title"><div><h1>无线网络</h1><p>试连后确认，才会保存新网络</p></div></div>
+<section class="uc-player">
+<div class="uc-player-head"><h2>{% if status.state in ['connecting','ready','queued'] %}正在试连{% else %}连接新 Wi-Fi{% endif %}</h2>
+<a class="button" href="/wifi">刷新状态</a></div>
+{% for alert in get_flashed_messages() %}<p role="status" class="uc-actions">{{ alert }}</p>{% endfor %}
+{% if status.error or status.last_error %}<p role="alert" class="uc-actions">{{ status.error or status.last_error }}</p>{% endif %}
+{% if status.state in ['connecting','ready','queued'] %}
+<div class="net-copy">
+{% if status.ssid %}<p>目标网络：<strong>{{ status.ssid }}</strong>，约剩 {{ status.remaining }} 秒</p>{% endif %}
+<p>先让电脑或手机连上新网络，然后重新打开 PiLens 并确认。三分钟内未确认，树莓派会自动退回原网络。</p>
+<p>设备地址可在新路由器的设备列表里查看，也可尝试用原来的 <code>.local</code> 主机名。</p></div>
+<div class="uc-actions">
+{% if status.state == 'ready' %}
+<form method="post" action="/wifi/confirm">""" + _CSRF + """<button type="submit">确认并保存</button></form>{% endif %}
+{% if status.state != 'queued' %}
+<form method="post" action="/wifi/rollback">""" + _CSRF + """<button type="submit">退回原网络</button></form>{% endif %}</div>
+{% elif not status.error and safe %}
+<form id="wifiChange" class="net-form" method="post" action="/wifi/start">""" + _CSRF + """
+<label>网络名称（SSID）<input name="ssid" maxlength="32" required autocomplete="off"></label>
+<label>安全类型<select name="security" id="wifiSecurity"><option value="wpa-psk">WPA / WPA2 个人</option><option value="sae">WPA3 个人</option><option value="open">开放网络</option></select></label>
+<label id="wifiPasswordLabel">Wi-Fi 密码<input id="wifiPassword" name="password" type="password" autocomplete="new-password" maxlength="64" required></label>
+<label class="check"><input name="hidden" type="checkbox">这是隐藏网络</label>
+<button type="submit">试连新网络</button>
+</form><p class="net-copy">切换无线网络时，直播和网页会短暂断开，设备上的录像仍会继续。</p>
+<script>
+const security=document.querySelector('#wifiSecurity'), pass=document.querySelector('#wifiPassword');
+security.addEventListener('change',()=>{const open=security.value==='open';pass.disabled=open;pass.required=!open;if(open)pass.value='';document.querySelector('#wifiPasswordLabel').hidden=open;});
+document.querySelector('#wifiChange').addEventListener('submit',e=>{if(!confirm('试连会暂时断开当前连接，确认继续？'))e.preventDefault();});
+</script>
+{% elif not status.error %}
+<div class="net-copy"><p>当前是普通 HTTP。为防止 Wi-Fi 密码被旁路读取，请通过 HTTPS 或 SSH 转发打开这个页面后再填写密码。</p>
+<p>在电脑终端运行：</p><p><code>ssh -N -L 127.0.0.1:19001:127.0.0.1:9001 用户名@设备地址</code></p>
+<p>保持终端打开，然后访问 <a href="http://127.0.0.1:19001/wifi">本机安全入口</a>。如果设备使用了其他端口，请替换命令中的 9001。</p></div>
+{% endif %}</section></main></body></html>"""

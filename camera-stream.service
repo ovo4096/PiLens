@@ -1,16 +1,19 @@
 [Unit]
-Description=Camera Live Stream
-After=network-online.target
-Wants=network-online.target
+Description=PiLens camera stream
+After=network.target
 
 [Service]
 Type=simple
-User=eric
-WorkingDirectory=/home/eric
-ExecStart=/usr/bin/python3 /home/eric/camera_stream.py
+User=pilens
+Group=pilens
+SupplementaryGroups=video
+StateDirectory=pilens
+WorkingDirectory=/var/lib/pilens
+EnvironmentFile=/etc/pilens/pilens.env
+ExecStart=/usr/bin/python3 /opt/pilens/camera_stream.py
 Restart=on-failure
-RestartSec=5
-Environment=CAMERA_PASSWORD=password CAMERA_PORT=9001
+RestartSec=3
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

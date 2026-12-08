@@ -1,0 +1,96 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from camera_stream import create_app
+from pilens_wifi_helper import transact, validate
+
+
+class NetworkFixture:
+    def __init__(self):
+        self.checkpoints = set()
+        self.activated = False
+        self.committed = False
+        self.restored = False
+
+    def checkpoint(self):
+        self.checkpoints.add("/checkpoint")
+        return "/checkpoint"
+
+    def exists(self, cp):
+        return cp in self.checkpoints
+
+    def activate(self, ssid, password, security, hidden):
+        if ssid == "invalid-test":
+            raise RuntimeError("Fixture rejected")
+        return "/profile", "/active"
+
+    def ready(self, active):
+        return self.activated
+
+    def confirm(self, pending):
+        if not self.activated:
+            raise ValueError("Not ready")
+        self.checkpoints.remove(pending["checkpoint"])
+        self.committed = True
+
+    def rollback(self, cp):
+        self.checkpoints.remove(cp)
+        self.restored = True
+
+
+class WifiTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.pending = Path(temp.name) / "pending.json"
+        self.net = NetworkFixture()
+        self.fields = {"ssid":"test-network", "password":"fixture-key", "security":"wpa-psk"}
+
+    def run_action(self, action, fields=None):
+        return transact(self.net, action, fields or {}, self.pending)
+
+    def test_confirm_while_connected(self):
+        self.assertTrue(self.run_action("start", self.fields)["ok"])
+        self.assertNotIn("fixture-key", self.pending.read_text())
+        self.assertEqual(self.run_action("status")["state"], "connecting")
+        with self.assertRaises(ValueError):
+            self.run_action("confirm")
+        self.net.activated = True
+        self.assertEqual(self.run_action("status")["state"], "ready")
+        self.run_action("confirm")
+        self.assertTrue(self.net.committed)
+        self.assertFalse(self.pending.exists())
+
+    def test_failed_and_expired_attempts(self):
+        with self.assertRaises(RuntimeError):
+            self.run_action("start", {**self.fields, "ssid":"invalid-test"})
+        self.assertTrue(self.net.restored)
+        self.run_action("start", self.fields)
+        self.net.checkpoints.clear()  # Real NM rolls back independently of the web app.
+        self.assertEqual(self.run_action("status")["state"], "idle")
+        self.assertFalse(self.pending.exists())
+
+    def test_refuses_invalid_inputs(self):
+        for fields in ({"ssid":"\n"}, {"ssid":"é"*17}, {"password":"short"}, {"security":"enterprise"}):
+            with self.assertRaises(ValueError):
+                validate({**self.fields, **fields})
+
+    def test_http_policy_and_csrf(self):
+        fields = self.fields
+        class Fixture:
+            def __init__(self): self.started = []
+            def status(self): return {"state":"idle"}
+            def begin(self, data): self.started.append(data); return True
+
+        f=Fixture()
+        client=create_app(password="fixture-test-password", wifi=f).test_client()
+        self.assertEqual(client.post("/wifi/start").status_code,401)
+        with client.session_transaction() as s:
+            s["authorized"]=True
+            s["csrf_token"]="token"
+        self.assertEqual(client.post("/wifi/start").status_code,403)
+        self.assertEqual(client.post("/wifi/start",data={**fields,"csrf_token":"token"},
+                                     environ_overrides={"REMOTE_ADDR":"192.0.2.25"}).status_code,403)
+        self.assertEqual(client.post("/wifi/start",data={**fields,"csrf_token":"token"}).status_code,303)
+        self.assertEqual(f.started[0]["ssid"],fields["ssid"])
