@@ -661,7 +661,7 @@ _DOCK_CSS = """
 <style>
 
 /* Modeless so the monitor behind it remains interactive. */
-.mac-dock{position:fixed;left:auto;top:clamp(72px,12dvh,110px);right:clamp(12px,3vw,40px);bottom:auto;margin:0;z-index:8;width:min(700px,calc(100vw - 26px));max-width:none;max-height:none;padding:0;color:var(--ink);border:var(--bar-line);background:var(--panel);border-radius:16px;overflow:hidden;box-shadow:0 12px 50px #0005,0 1px 6px #0002}
+.mac-dock{position:fixed;left:auto;top:clamp(72px,12dvh,110px);right:clamp(12px,3vw,40px);bottom:auto;margin:0;z-index:8;width:min(770px,calc(100vw - 26px));max-width:none;max-height:none;padding:0;color:var(--ink);border:var(--bar-line);background:var(--panel);border-radius:16px;overflow:hidden;box-shadow:0 12px 50px #0005,0 1px 6px #0002}
 .mac-dock:not([open]){display:none}
 .mac-dock-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-bottom:var(--bar-line);background:var(--glass);cursor:grab;touch-action:none}
 .mac-dock-bar:active{cursor:grabbing}
@@ -671,7 +671,7 @@ _DOCK_CSS = """
 .mac-dock iframe{display:block;width:100%;height:clamp(200px,var(--archive-content,400px),min(66dvh,640px));border:0;background:var(--panel)}
 @media(max-width:760px){
  .mac-dock{left:8px;right:8px;top:auto;bottom:max(68px,calc(env(safe-area-inset-bottom) + 60px));width:auto}
- .mac-dock iframe{height:clamp(175px,var(--archive-content,385px),43dvh)}
+ .mac-dock iframe{height:clamp(175px,var(--archive-content,385px),61dvh)}
  .mac-dock-bar{cursor:default;touch-action:auto}
 }
 body.mac-embed .mac-app{display:block;margin:0;padding:0;min-height:unset}
@@ -813,18 +813,54 @@ body.mac-embed .archive-rows{max-height:350px}
  .archive-rows,body.mac-embed .archive-rows{max-height:235px}
 }
 
-.archive-timeline{padding:.75rem .9rem;margin:.5rem 0 .65rem;background:var(--panel);border:1px solid var(--edge);border-radius:12px;display:grid;gap:.48rem;min-width:0}
-.archive-timeline h3{margin:0;font-size:.88rem}
-.archive-time-head,.archive-time-labels,.archive-time-controls{display:flex;align-items:center;justify-content:space-between;gap:.55rem;flex-wrap:wrap}
-.archive-time-head input{color:var(--ink);border:1px solid var(--edge);background:var(--surface,var(--panel));border-radius:7px;padding:.32rem;font:inherit;font-size:.82rem;max-width:100%}
-.archive-time-track{position:relative;background:var(--edge);height:14px;border-radius:6px;margin:2px 0}
-.archive-time-track button{position:absolute;top:1px;height:12px;min-height:0;min-width:5px;border:0;padding:0;border-radius:3px;transform:none;background:#4c8ce4}
-.archive-time-track button[data-kind=motion]{background:#be771e}
-.archive-time-track button:hover,.archive-time-track button:focus-visible{z-index:1;outline:2px solid var(--ink)}
-.archive-time-controls input{flex:1;min-width:100px;accent-color:var(--accent);margin:0}
-.archive-time-controls output{font-size:.84rem;font-variant-numeric:tabular-nums;min-width:4.5rem;text-align:right}
-.archive-time-labels,.archive-time-result,.archive-time-key{margin:0;color:var(--muted);font-size:.75rem}
-.archive-time-key{display:flex;gap:.7rem}.archive-time-key i{display:inline-block;width:.6rem;height:.6rem;border-radius:2px;margin-inline-end:.24rem;background:#4c8ce4}.archive-time-key i.motion{background:#be771e}
+
+.archive{grid-template-columns:minmax(160px,29%) minmax(0,1fr);border-radius:16px}
+.archive-list{background:color-mix(in srgb,var(--sub),var(--panel) 25%)}
+.archive-list-head{padding:13px 13px 5px}.archive-list-head h2{font-size:14px}
+.archive-summary{padding:0 13px 10px}.archive-rows{padding:0 8px 8px}
+.archive-rows button{min-height:46px;padding:8px}
+.archive-detail{background:var(--panel)}
+.archive-playback{background:#101319;color:#f1f4f9}
+.archive-detail-head{align-items:center;padding:10px 12px}
+.archive-detail-head h2 small{color:#a9b4c5;margin-top:3px}
+.archive-actions button,.archive-actions .button{color:#eef3fb;background:#202631;border-color:#333d4c}
+.archive-actions .archive-delete{color:#ff9aa8}
+.archive-detail video,body.mac-embed .archive-detail video{aspect-ratio:16/9;max-height:clamp(165px,38dvh,375px);object-fit:contain;background:#0a0d11}
+.archive-gap{min-height:clamp(219px,calc(38dvh + 54px),429px);display:grid;place-content:center;gap:5px;text-align:center;background:#0a0d11;color:#b2bdce;padding:14px}
+.archive-gap strong{color:#eef4fc;font-weight:650}
+.archive-empty{background:#0a0d11;color:#b2bdce}
+.archive-timeline{min-width:0;background:#141a23;color:#eff4fb;padding:0 0 9px;border-top:1px solid #293343}
+.archive-time-head,.archive-time-footer{display:flex;align-items:center;justify-content:space-between;gap:6px 10px;flex-wrap:wrap;padding:8px 12px}
+.archive-time-head h3{margin:0;font-size:12px;color:#d3dceb;letter-spacing:.04em;font-weight:650}
+.archive-time-day,.archive-time-tools{display:flex;align-items:center;gap:4px;min-width:0}
+.archive-time-day input,.archive-time-tools select,.archive-time-head button,.archive-time-tools button{color:#e8eef8;border:1px solid #394655;background:#202936;border-radius:7px;padding:3px 7px;font:inherit;font-size:11px;min-height:30px;color-scheme:dark}
+.archive-time-head button,.archive-time-tools button{min-width:28px;font-size:15px;line-height:1;padding:4px}
+.archive-time-tools button:disabled{opacity:.35}
+.archive-ruler{height:72px;position:relative;overflow:hidden;touch-action:pan-y;user-select:none;cursor:grab;outline-offset:-2px;background:#101620;border-block:1px solid #2b3545;isolation:isolate}
+.archive-ruler[data-dragging=true]{cursor:grabbing}
+.archive-ruler::before,.archive-ruler::after{content:"";position:absolute;inset:0 auto 0 0;width:22px;background:linear-gradient(90deg,#101620,transparent);z-index:1;pointer-events:none}
+.archive-ruler::after{inset:0 0 0 auto;transform:scaleX(-1)}
+.archive-ruler-track{position:absolute;inset:0;pointer-events:none}
+.archive-ruler-lane{position:absolute;top:39px;left:0;right:0;height:17px;background:#1c2430}
+.archive-ruler-span{position:absolute;top:40px;height:15px;min-width:2px;background:#518ee9;border-radius:3px;box-shadow:0 0 0 1px #91b9fc40 inset}
+.archive-ruler-span[data-kind=motion]{background:#ed9b4a;box-shadow:0 0 0 1px #ffd49b4a inset}
+.archive-ruler-tick{position:absolute;top:57px;height:5px;width:1px;background:#647488;color:#aab7ca}
+.archive-ruler-tick.major{height:9px;background:#8594a9}
+.archive-ruler-tick b{position:absolute;left:0;top:-32px;transform:translateX(-50%);color:#afbcd0;font-weight:500;font-size:10px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.archive-ruler-playhead{position:absolute;z-index:2;top:7px;bottom:2px;left:50%;width:2px;transform:translateX(-50%);background:#f4f7fe;box-shadow:0 0 0 1px #0e1521;pointer-events:none}
+.archive-ruler-playhead output{position:absolute;left:1px;top:-4px;transform:translateX(-50%);background:#edf3fb;color:#132031;border-radius:5px;padding:2px 6px;font-size:11px;font-weight:750;font-variant-numeric:tabular-nums;line-height:16px}
+.archive-time-footer{padding-bottom:0}
+.archive-time-key{display:flex;gap:9px;margin:0;color:#aebbd0;font-size:10px;white-space:nowrap}
+.archive-time-key i{display:inline-block;width:7px;height:7px;border-radius:2px;margin-inline-end:4px;background:#518ee9}
+.archive-time-key i.motion{background:#ed9b4a}
+.archive-time-result{padding:0 12px;margin:6px 0 0;color:#c1ccdc;font-size:11px;min-height:16px}
+@media(max-width:510px){
+ .archive-detail{order:-1}.archive-list{border-top:var(--bar-line)}
+ .archive-detail video,body.mac-embed .archive-detail video{max-height:153px}
+ .archive-detail-head{padding:7px 10px}.archive-timeline{padding-bottom:6px}
+ .archive-time-head,.archive-time-footer{padding-inline:10px}
+ .archive-gap{min-height:207px}
+}
 </style>
 """
 _LIBRARY_HTML = """
@@ -849,14 +885,7 @@ _LIBRARY_HTML = """
     </div>
   </aside>
   <section class="archive-detail" aria-label="录像回看">
-    <section class="archive-timeline" aria-labelledby="archiveTimeTitle">
-      <div class="archive-time-head"><h3 id="archiveTimeTitle">录像时间线</h3><input id="archiveDay" type="date" aria-label="录像日期" value="{{ timeline_day }}"></div>
-      <div class="archive-time-track" id="archiveTimeTrack" aria-label="有录像的时段"></div>
-      <div class="archive-time-labels" aria-hidden="true"><span id="archiveTimeFrom">00:00</span><span id="archiveTimeTo">24:00</span></div>
-      <div class="archive-time-controls"><input id="archiveTime" type="range" min="0" max="86399" step="1" value="0" aria-label="录制时间" disabled><output id="archiveTimeOut" for="archiveTime">00:00:00</output></div>
-      <p class="archive-time-key"><span><i></i>手动</span><span><i class="motion"></i>安防</span></p>
-      <p id="archiveTimeResult" class="archive-time-result" role="status">正在读取录像时间线</p>
-    </section>
+    <div class="archive-playback">
     <div id="archiveSelection" {% if not selected %}hidden{% endif %}>
       <div class="archive-detail-head">
         <h2 id="archiveTitle">{{ selected[1] if selected else '' }}<small id="archiveMeta">{% if selected %}{{ '安防录制' if selected[0].endswith('-motion.mp4') else '手动录制' }} · {{ selected[2] }}{% endif %}</small></h2>
@@ -870,6 +899,34 @@ _LIBRARY_HTML = """
     <div id="archiveEmpty" class="archive-empty" {% if selected %}hidden{% endif %}>
       """ + _symbol("clips") + """<h2>还没有可回看的录像</h2><p>在直播页停止录制后，保存完成的录像会自动显示。</p>
     </div>
+      <div class="archive-gap" id="archiveGap" hidden><strong>这段时间没有录像</strong><span id="archiveGapText">拖动时间轴查看其他时刻</span></div>
+    </div>
+    <section class="archive-timeline" aria-labelledby="archiveTimeTitle">
+      <div class="archive-time-head"><h3 id="archiveTimeTitle">时间轴</h3>
+        <div class="archive-time-day">
+          <button type="button" id="archiveDayBack" aria-label="前一天">‹</button>
+          <input id="archiveDay" type="date" aria-label="录像日期" value="{{ timeline_day }}">
+          <button type="button" id="archiveDayNext" aria-label="后一天">›</button>
+        </div>
+      </div>
+      <div class="archive-ruler" id="archiveRuler" tabindex="0" role="slider" aria-label="拖动时间轴或使用方向键选择录像时间" aria-valuemin="0" aria-valuemax="86399" aria-valuenow="0">
+        <div id="archiveTimeTrack" class="archive-ruler-track" aria-hidden="true"><div class="archive-ruler-lane"></div></div>
+        <div class="archive-ruler-playhead" aria-hidden="true"><output id="archiveTimeOut">00:00:00</output></div>
+      </div>
+      <div class="archive-time-footer">
+        <div class="archive-time-tools">
+          <button type="button" id="archivePriorClip" aria-label="上一段录像" title="上一段录像">⏮</button>
+          <button type="button" id="archiveFollowingClip" aria-label="下一段录像" title="下一段录像">⏭</button>
+          <select id="archiveZoom" aria-label="时间轴缩放">
+            <option value="86400">全天</option><option value="7200">2 小时</option>
+            <option value="1800">30 分钟</option><option value="300" selected>5 分钟</option>
+            <option value="60">1 分钟</option><option value="15">15 秒</option>
+          </select>
+        </div>
+        <div class="archive-time-key"><span><i></i>手动</span><span><i class="motion"></i>安防</span></div>
+      </div>
+      <p id="archiveTimeResult" class="archive-time-result" role="status">正在读取录像时间轴</p>
+    </section>
     <p class="archive-note" id="archiveNotice" role="status"></p>
   </section>
 </div>
@@ -963,7 +1020,7 @@ _LIBRARY_JS = """
  rows.addEventListener('click',e=>{
    const row=e.target.closest('button[data-file]');
    if(!row)return;
-   pending=null;setPicked(row);
+   setPicked(row);syncFromList();
    const date=row.dataset.date.slice(0,10);
    if(date!==day.value){day.value=date;loadTimeline(true);}
    if(window.innerWidth<=510)q('archiveSelection').scrollIntoView({block:'nearest'});
@@ -985,90 +1042,188 @@ _LIBRARY_JS = """
    finally{del.disabled=false;willDelete='';}
  });
 
- const day=q('archiveDay'), scrub=q('archiveTime'), track=q('archiveTimeTrack');
- let clips=[], timelineRevision='', timelineDay='', timelineSeq=0, pending=null, seekingBar=false;
- const hhmmss=(sec)=>[Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(n=>String(n).padStart(2,'0')).join(':');
- const sayTime=(message)=>{if(q('archiveTimeResult').textContent!==message)q('archiveTimeResult').textContent=message;};
- function showTime(seconds){
-   const n=Math.round(seconds);
-   q('archiveTimeOut').textContent=hhmmss(n);
-   scrub.setAttribute('aria-valuetext',hhmmss(n));
+
+ const day=q('archiveDay'), ruler=q('archiveRuler'), track=q('archiveTimeTrack'), zoom=q('archiveZoom');
+ const prior=q('archivePriorClip'), following=q('archiveFollowingClip'), gap=q('archiveGap');
+ let clips=[], timelineRevision='', timelineDay='', timelineSeq=0, pending=null;
+ let needle=0, drag=null, paintFrame=0, wheelTimer=0, follow=true, resume=false, loading=true;
+ const clamp=n=>Math.max(0,Math.min(86399,n));
+ const timeText=(value)=>{const n=Math.round(clamp(value));return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(x=>String(x).padStart(2,'0')).join(':');};
+ const clipAt=(time)=>clips.findLast(c=>c.start<=time && c.end>time);
+ const sayTime=(s)=>{const el=q('archiveTimeResult');if(el.textContent!==s)el.textContent=s;};
+ const span=()=>Number(zoom.value)||300;
+ const startOf=c=>Math.max(0,c.start);
+ const previousClip=()=>clips.findLast(c=>c.name!==clipAt(needle)?.name&&startOf(c)<needle-1);
+ const nextClip=()=>clips.find(c=>c.name!==clipAt(needle)?.name&&startOf(c)>needle+1);
+ function element(cls,x){
+   const el=document.createElement('span');el.className=cls;el.style.left=x.toFixed(2)+'px';return el;
+ }
+ function paint(){
+   paintFrame=0;
+   const w=ruler.clientWidth;if(!w)return;
+   const windowSeconds=span(), first=needle-windowSeconds/2, last=needle+windowSeconds/2;
+   const px=(s)=>(s-first)*w/windowSeconds;
+   const frag=document.createDocumentFragment();frag.append(element('archive-ruler-lane',0));
+   const intervals=[5,10,15,30,60,120,300,600,900,1800,3600,7200,14400,21600,43200];
+   const target=windowSeconds*61/w, major=intervals.find(i=>i>=target)||43200;
+   const minor=major/(major%5===0?5:2);
+   for(let n=0;n<200;n++){
+     const sec=(Math.max(0,Math.ceil(first/minor))+n)*minor;
+     if(sec>last||sec>=86400)break;
+     const isMajor=sec%major===0, x=px(sec);
+     const tick=element('archive-ruler-tick'+(isMajor?' major':''),x);
+     if(isMajor&&x>20&&x<w-20){
+       const label=document.createElement('b');const t=timeText(sec);
+       label.textContent=windowSeconds<=300?t:t.slice(0,5);tick.append(label);
+     }
+     frag.append(tick);
+   }
+   for(const clip of clips){
+     if(clip.start>=last)break;
+     if(clip.end<=first)continue;
+     const a=Math.max(0,px(startOf(clip))), b=Math.min(w,px(clip.end));
+     const el=element('archive-ruler-span',a);el.style.width=Math.max(1,b-a)+'px';el.dataset.kind=clip.kind;frag.append(el);
+   }
+   track.replaceChildren(frag);
+   const t=timeText(needle);
+   q('archiveTimeOut').textContent=t;
+   ruler.setAttribute('aria-valuenow',String(Math.round(needle)));
+   ruler.setAttribute('aria-valuetext',t+(clipAt(needle)?'，有录像':'，没有录像'));
+   prior.disabled=loading||!previousClip();following.disabled=loading||!nextClip();
+ }
+ function setNeedle(time){needle=clamp(time);if(!paintFrame)paintFrame=requestAnimationFrame(paint);}
+ function setGap(on, message=''){
+   gap.hidden=!on;
+   if(on)q('archiveGapText').textContent=message;
+   q('archiveSelection').hidden=on||!picked;
+   q('archiveEmpty').hidden=on||!!picked;
  }
  function commitTime(seconds, chosen){
-   showTime(seconds);
-   const clip=chosen||clips.findLast(c=>c.start<=seconds && c.end>seconds);
-   if(!clip){pending=null;video.pause();sayTime(hhmmss(seconds)+' 没有录像');return;}
-   const paused=video.paused, offset=Math.max(0,seconds-clip.start);
-   pending=null;
-   let same=picked===clip.name;
+   if(loading)return;
+   const target=clamp(Math.round(seconds));
+   setNeedle(target);
+   const clip=chosen||clipAt(target), t=timeText(target);
+   if(!clip){
+     pending=null;follow=false;resume=resume||!video.paused;video.pause();
+     setGap(true,'所选时刻 '+t+'，可以拖到蓝色或橙色片段');
+     sayTime(t+' · 空白时段');return;
+   }
+   const play=resume||!video.paused, offset=Math.max(0,target-clip.start);
+   pending=null;resume=false;follow=true;
+   const same=picked===clip.name;
    if(!same){
      const proxy=document.createElement('button');
      Object.assign(proxy.dataset,{file:clip.name,date:clip.date,size:clip.size});
      setPicked(proxy);
    }
+   setGap(false);
    function jump(){
       if(picked!==clip.name || !Number.isFinite(video.duration))return;
       video.currentTime=Math.min(offset,Math.max(0,video.duration-.05));
-      if(!paused)video.play().catch(()=>{});
+      if(play)video.play().catch(()=>{});
    }
    if(!same || video.readyState<1)pending={name:clip.name,jump};
    else jump();
-   sayTime(hhmmss(seconds)+' · '+kind(clip.name));
+   sayTime(t+' · '+kind(clip.name));
+ }
+ function syncFromList(){
+   pending=null;resume=false;follow=true;setGap(false);
+   const clip=clips.find(c=>c.name===picked);
+   if(clip){
+     setNeedle(startOf(clip));sayTime(timeText(startOf(clip))+' · '+kind(clip.name));
+   }
  }
  video.addEventListener('loadedmetadata',()=>{
    const task=pending; pending=null;
    if(task&&task.name===picked)task.jump();
  });
  video.addEventListener('timeupdate',()=>{
-   if(seekingBar || pending)return;
+   if(drag||wheelTimer||pending||!follow||loading)return;
    const clip=clips.find(c=>c.name===picked);
-   if(!clip)return;
-   const current=Math.floor(clip.start+video.currentTime);
-   if(current<Number(scrub.min)||current>Number(scrub.max))return;
-   scrub.value=String(current);showTime(current);
+   if(clip)setNeedle(clip.start+video.currentTime);
  });
- scrub.addEventListener('input',()=>{
-   seekingBar=true;showTime(Number(scrub.value));
+ ruler.addEventListener('pointerdown',e=>{
+   if(loading||!e.isPrimary||e.button!==0)return;
+   drag={id:e.pointerId,x:e.clientX,y:e.clientY,time:needle,slop:false};
+   ruler.setPointerCapture(e.pointerId);
  });
- scrub.addEventListener('change',()=>{
-   seekingBar=false;commitTime(Number(scrub.value));
+ ruler.addEventListener('pointermove',e=>{
+   if(drag?.id!==e.pointerId)return;
+   const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+   if(!drag.slop&&Math.abs(dx)>5&&Math.abs(dx)>=Math.abs(dy))drag.slop=true;
+   if(drag.slop){
+     ruler.dataset.dragging='true';
+     setNeedle(drag.time-dx*span()/Math.max(1,ruler.clientWidth));
+     sayTime(timeText(needle)+(clipAt(needle)?' · 松手定位':' · 当前无录像'));
+   }
  });
- scrub.addEventListener('blur',()=>{seekingBar=false;});
+ function stopDrag(e, cancel){
+   if(drag?.id!==e.pointerId)return;
+   const d=drag;drag=null;ruler.dataset.dragging='false';
+   if(cancel){setNeedle(d.time);sayTime('横向拖动刻度，松手定位');return;}
+   const dx=e.clientX-d.x, dy=e.clientY-d.y, rect=ruler.getBoundingClientRect();
+   if(d.slop)commitTime(d.time-dx*span()/Math.max(1,rect.width));
+   else if(Math.abs(dy)<7)commitTime(d.time+(e.clientX-rect.left-rect.width/2)*span()/Math.max(1,rect.width));
+ }
+ ruler.addEventListener('pointerup',e=>stopDrag(e,false));
+ ruler.addEventListener('pointercancel',e=>stopDrag(e,true));
+ ruler.addEventListener('lostpointercapture',e=>stopDrag(e,true));
+ ruler.addEventListener('wheel',e=>{
+   if(loading||drag||(!e.shiftKey&&Math.abs(e.deltaX)<=Math.abs(e.deltaY)))return;
+   e.preventDefault();const delta=e.shiftKey&&!e.deltaX?e.deltaY:e.deltaX;
+   setNeedle(needle+delta*(e.deltaMode===1?16:1)*span()/Math.max(1,ruler.clientWidth));
+   clearTimeout(wheelTimer);wheelTimer=setTimeout(()=>{wheelTimer=0;commitTime(needle);},150);
+ },{passive:false});
+ ruler.addEventListener('keydown',e=>{
+   const by=e.shiftKey?Math.max(5,span()/10):1;
+   const values={ArrowLeft:needle-by,ArrowRight:needle+by,PageUp:needle-span()/2,PageDown:needle+span()/2,Home:0,End:86399};
+   if(!(e.key in values))return;
+   e.preventDefault();commitTime(values[e.key]);
+ });
+ prior.addEventListener('click',()=>{const c=previousClip();if(c)commitTime(startOf(c),c);});
+ following.addEventListener('click',()=>{const c=nextClip();if(c)commitTime(startOf(c),c);});
+ zoom.addEventListener('change',()=>setNeedle(needle));
+ new ResizeObserver(()=>setNeedle(needle)).observe(ruler);
+ function shiftDay(delta){
+   if(!day.value)return;
+   const d=new Date(day.value+'T12:00:00Z');
+   d.setUTCDate(d.getUTCDate()+delta);
+   day.value=d.toISOString().slice(0,10);loadTimeline(true);
+ }
+ q('archiveDayBack').addEventListener('click',()=>shiftDay(-1));
+ q('archiveDayNext').addEventListener('click',()=>shiftDay(1));
  async function loadTimeline(force=false){
    if(!day.value)return;
-   const requested=day.value, seq=++timelineSeq;
+   const requested=day.value, seq=++timelineSeq, switching=requested!==timelineDay;
+   if(switching){loading=true;setNeedle(0);sayTime('正在读取 '+requested);}
    const params=new URLSearchParams({day:requested});
-   if(!force&&requested===timelineDay&&timelineRevision)params.set('rev',timelineRevision);
+   if(!force&&!switching&&timelineRevision)params.set('rev',timelineRevision);
    try{
      const r=await fetch('/api/recordings/timeline?'+params,{cache:'no-store'});
      if(seq!==timelineSeq||day.value!==requested||r.status===304)return;
      if(!r.ok)throw new Error();
      const data=await r.json();
      if(seq!==timelineSeq||day.value!==requested)return;
-     const oldDay=timelineDay;timelineDay=day.value;timelineRevision=data.revision;clips=data.clips;
-     const begin=clips.length?Math.max(0,Math.floor(clips[0].start/300)*300):0;
-     const end=clips.length?Math.min(86400,Math.ceil(Math.max(...clips.map(c=>c.end))/300)*300):86400;
-     scrub.min=String(begin);scrub.max=String(end-1);scrub.disabled=!clips.length;
-     q('archiveTimeFrom').textContent=hhmmss(begin).slice(0,5);
-     q('archiveTimeTo').textContent=hhmmss(end).slice(0,5);
-     if(oldDay!==timelineDay){
-       const clip=clips.find(c=>c.name===picked);
-       scrub.value=String(clip?Math.max(begin,Math.floor(clip.start+video.currentTime)):begin);
+     timelineDay=requested;timelineRevision=data.revision;clips=data.clips;loading=false;
+     if(drag){setNeedle(needle);return;}
+     if(switching){
+       const same=clips.find(c=>c.name===picked);
+       if(same){
+         setNeedle(Math.max(0,same.start+video.currentTime));setGap(false);follow=true;
+         sayTime('横向拖动刻度，松手定位');
+       }else if(clips.length){video.pause();resume=false;commitTime(startOf(clips[0]),clips[0]);}
+       else{
+         follow=false;resume=false;pending=null;video.pause();setNeedle(0);
+         if(picked)setGap(true,'这一天没有录像');
+         sayTime('这一天没有录像，可切换日期');
+       }
+     }else{
+       setNeedle(needle);
+       if(!follow)setGap(!!picked,'拖动到蓝色或橙色片段即可回看');
      }
-     showTime(Number(scrub.value));
-     const buttons=clips.map(clip=>{
-       const btn=document.createElement('button');btn.type='button';btn.dataset.kind=clip.kind;
-       const start=Math.max(0,clip.start);
-       btn.style.left=100*(start-begin)/(end-begin)+'%';
-       btn.style.width=100*(clip.end-start)/(end-begin)+'%';
-       btn.title=hhmmss(start)+' · '+kind(clip.name);btn.setAttribute('aria-label',btn.title);
-       btn.addEventListener('click',()=>{scrub.value=String(start);commitTime(start,clip);});
-       return btn;
-     });
-     track.replaceChildren(...buttons);
-     if(!clips.length)sayTime('这一天没有录像');
-     else if(oldDay!==timelineDay)sayTime('拖动滑块跳转；空白处没有录像');
-   }catch{if(seq===timelineSeq)sayTime('无法读取时间线，请刷新重试');}
+   }catch{
+     if(seq===timelineSeq){loading=switching;sayTime('无法读取时间轴，请刷新重试');}
+   }
  }
  day.addEventListener('change',()=>loadTimeline(true));
  loadTimeline();
