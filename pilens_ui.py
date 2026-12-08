@@ -424,7 +424,7 @@ WIFI_TEMPLATE = _HEAD + "<title>无线网络 · PiLens</title>" + _BASE + _RECOR
 <label id="wifiPasswordLabel">Wi-Fi 密码<input id="wifiPassword" name="password" type="password" autocomplete="new-password" maxlength="64" required></label>
 <label class="check"><input name="hidden" type="checkbox">这是隐藏网络</label>
 <button type="submit">试连新网络</button>
-</form><p class="net-copy">切换无线网络时，直播和网页会短暂断开，设备上的录像仍会继续。</p>
+</form><p class="net-copy">切换无线网络时，直播和网页会短暂断开，设备上的录像仍会继续。{% if plain_http %} 仅在可信网络使用。{% endif %}</p>
 <script>
 const security=document.querySelector('#wifiSecurity'), pass=document.querySelector('#wifiPassword');
 security.addEventListener('change',()=>{const open=security.value==='open';pass.disabled=open;pass.required=!open;if(open)pass.value='';document.querySelector('#wifiPasswordLabel').hidden=open;});

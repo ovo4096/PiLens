@@ -1,4 +1,4 @@
-"""Authenticated Wi-Fi setup. Never post a wireless credential over plain LAN HTTP."""
+"""Authenticated Wi-Fi setup with an explicit trusted-LAN HTTP opt-in."""
 import ipaddress
 import json
 import os
@@ -10,6 +10,8 @@ from flask import abort, flash, redirect, render_template_string, request, sessi
 from pilens_ui import WIFI_TEMPLATE
 
 HELPER = "/usr/local/sbin/pilens-wifi"
+LAN_NETS = tuple(ipaddress.ip_network(x) for x in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+                                                   "169.254.0.0/16", "fc00::/7", "fe80::/10"))
 
 
 class WifiSetup:
@@ -66,8 +68,12 @@ def secure_credentials():
     if request.is_secure:
         return True
     try:
-        return (ipaddress.ip_address(request.remote_addr).is_loopback and
-                request.host.split(":")[0].lower() in {"localhost","127.0.0.1"})
+        peer = ipaddress.ip_address(request.remote_addr)
+        if isinstance(peer, ipaddress.IPv6Address) and peer.ipv4_mapped:
+            peer = peer.ipv4_mapped
+        if peer.is_loopback and request.host.split(":")[0].lower() in {"localhost", "127.0.0.1"}:
+            return True
+        return os.environ.get("CAMERA_WIFI_ALLOW_LAN_HTTP") == "1" and any(peer in net for net in LAN_NETS)
     except (ValueError, TypeError):
         return False
 
@@ -78,7 +84,7 @@ def add_wifi_routes(app, setup, logged_in, csrf):
         if not logged_in():
             return redirect("/login")
         return render_template_string(WIFI_TEMPLATE, active="wifi", status=setup.status(),
-                                      safe=secure_credentials(), csrf_token=session["csrf_token"])
+                                      safe=secure_credentials(), plain_http=not request.is_secure, csrf_token=session["csrf_token"])
 
     @app.post("/wifi/<action>")
     def wifi_action(action):

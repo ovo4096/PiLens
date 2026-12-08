@@ -62,7 +62,7 @@ sudo systemctl enable --now camera-stream
 
 只支持由 NetworkManager 管理的 wlan0，以及 WPA2/WPA3 个人网络或开放网络。安装可选依赖 python3-dbus，并把 pilens_wifi_helper.py 安装为 root 所有的 /usr/local/sbin/pilens-wifi（0755）。通过 visudo 给服务用户仅授权此准确路径及 start、status、confirm、rollback 四个参数，不要授权整个 shell 或无参数限制的 sudo。重启服务后出现「无线网络」入口。
 
-密码只接受 HTTPS 或经 SSH 加密转发到本机浏览器的请求。试连会断开当前网络；让电脑也加入新网络，重新打开 PiLens 后确认，三分钟未确认即由 NetworkManager 恢复旧网络。该功能不保证新网络已接通互联网，也不处理网页认证或企业 Wi-Fi。
+默认通过 HTTPS 或 SSH 转发填写密码。在完全信任的私有局域网，可设置 CAMERA_WIFI_ALLOW_LAN_HTTP=1，允许私网客户端直接使用 HTTP; Wi-Fi 密码此时没有传输加密，请勿对公网开放。试连会断开当前网络；让电脑也加入新网络，重新打开 PiLens 后确认，三分钟未确认即由 NetworkManager 恢复旧网络。该功能不保证新网络已接通互联网，也不处理网页认证或企业 Wi-Fi。
 
 ## 测试
 

@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from camera_stream import create_app
 from pilens_wifi_helper import transact, validate
@@ -94,3 +95,10 @@ class WifiTests(unittest.TestCase):
                                      environ_overrides={"REMOTE_ADDR":"192.0.2.25"}).status_code,403)
         self.assertEqual(client.post("/wifi/start",data={**fields,"csrf_token":"token"}).status_code,303)
         self.assertEqual(f.started[0]["ssid"],fields["ssid"])
+        net = {"REMOTE_ADDR":"192.168.10.25"}
+        self.assertEqual(client.post("/wifi/start",data={**fields,"csrf_token":"token"},environ_overrides=net).status_code,403)
+        with patch.dict("os.environ",{"CAMERA_WIFI_ALLOW_LAN_HTTP":"1"}):
+            self.assertIn(b'id="wifiChange"',client.get("/wifi",environ_overrides=net).data)
+            self.assertEqual(client.post("/wifi/start",data={**fields,"csrf_token":"token"},environ_overrides=net).status_code,303)
+            self.assertEqual(client.post("/wifi/start",data={**fields,"csrf_token":"token"},
+                                         environ_overrides={"REMOTE_ADDR":"198.51.100.3"}).status_code,403)
