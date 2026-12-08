@@ -49,6 +49,7 @@ class Recorder:
         self.message = ""
         self.started = None
         self.stop_event = None
+        self.revision = secrets.token_hex(6)
 
     def _directory(self):
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -119,6 +120,7 @@ class Recorder:
                 if partial.stat().st_size <= 0:
                     raise OSError("Empty MP4")
                 os.replace(partial, final)
+                self.bump_revision()
                 raw.unlink()
         except Exception:
             logging.getLogger(__name__).exception("PiLens recording failed")
@@ -137,6 +139,10 @@ class Recorder:
                 logging.getLogger(__name__).warning("Could not clean temporary recording")
             with self.lock:
                 self.state, self.message, self.started = "idle", reason, None
+
+    def bump_revision(self):
+        with self.lock:
+            self.revision = secrets.token_hex(6)
 
     def files(self):
         try:
@@ -181,16 +187,31 @@ def add_recording_routes(app, recorder, logged_in, csrf):
     def recordings():
         if not guard():
             return redirect("/login")
+        revision = recorder.revision
         entries, free = recorder.files()
-        page = max(1, request.args.get("page", 1, type=int))
+        page = max(1, min(request.args.get("page", 1, type=int), (len(entries)+29)//30))
         prev = page > 1
         more = page * 30 < len(entries)
         rows = entries[(page-1)*30:page*30]
         chosen = request.args.get("clip")
         selected = next((entry for entry in rows if entry[0] == chosen), rows[0] if rows else None)
         return render_template_string(RECORDINGS_TEMPLATE, entries=rows, selected=selected, count=len(entries),
-                                      active="clips", embed=request.args.get("embed")=="1", free=free, page=page, prev=prev, more=more,
+                                      active="clips", revision=revision, embed=request.args.get("embed")=="1", free=free, page=page, prev=prev, more=more,
                                       csrf_token=session["csrf_token"])
+
+    @app.get("/api/recordings/library")
+    def recording_library():
+        if not logged_in():
+            abort(401)
+        revision = recorder.revision
+        if request.args.get("rev") == revision:
+            return "", 304
+        entries, free = recorder.files()
+        page = max(1, min(request.args.get("page", 1, type=int), (len(entries)+29)//30))
+        selected = request.args.get("selected")
+        return {"entries": entries[(page-1)*30:page*30], "revision":revision, "page":page,
+                "count":len(entries), "free":free, "prev":page>1, "more":page*30<len(entries),
+                "selected_exists":bool(selected and recorder.file(selected))}
 
     @app.get("/api/recordings/status")
     def recording_status():
@@ -242,7 +263,12 @@ def add_recording_routes(app, recorder, logged_in, csrf):
         except FileNotFoundError:
             abort(404)
         except OSError:
+            if request.accept_mimetypes.best == "application/json":
+                return {"error":"删除失败"}, 500
             flash("删除失败，请检查设备权限")
         else:
+            recorder.bump_revision()
+            if request.accept_mimetypes.best == "application/json":
+                return {"ok":True}
             flash("已删除这段录制")
         return redirect(url_for("recordings", embed=1 if request.args.get("embed")=="1" else None), 303)

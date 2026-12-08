@@ -300,45 +300,6 @@ _REC_NAV = """<nav class="uc-nav" aria-label="页面"><a href="/" {% if active =
 <a href="/recordings" {% if active == 'clips' %}aria-current="page"{% endif %}>录像</a>{% if wifi_enabled or active == "wifi" %}<a href="/wifi" {% if active == "wifi" %}aria-current="page"{% endif %}>无线网络</a>{% endif %}</nav>"""
 _PLAY = """<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 2.5v11l8-5.5z"/></svg>"""
 
-RECORDINGS_TEMPLATE = _HEAD + "<title>录像 · PiLens</title>" + _BASE + _RECORD_CSS + """
-</head><body><main class="uc-shell">
-<header class="uc-header"><div class="identity">""" + _MARK + """
-<div><strong>PiLens</strong><p>摄像头管理</p></div></div>""" + _REC_NAV + """</header>
-<div class="uc-title"><div><h1>录像</h1><p>回看保存在树莓派上的视频</p></div>
-{% if free is not none %}<span class="storage">设备可用 {{ free }} GB</span>{% endif %}</div>
-{% for alert in get_flashed_messages() %}<p role="status" class="uc-actions">{{ alert }}</p>{% endfor %}
-{% if entries %}
-<div class="uc-layout">
-<section class="uc-player" aria-labelledby="currentClip" id="clipPlayer">
-<div class="uc-player-head"><div><h2 id="currentClip">{{ selected[1] }}</h2><small>{{ selected[2] }} · MP4</small></div></div>
-<video id="recordingVideo" src="{{ url_for('recording_media',name=selected[0]) }}" controls playsinline preload="metadata"></video>
-<div class="uc-actions">
-<a class="button" href="{{ url_for('recording_media',name=selected[0],download=1) }}">下载 MP4</a>
-<button class="danger" type="button" id="openDelete">删除</button>
-</div></section>
-<aside class="uc-list" aria-labelledby="clipsList">
-<div class="uc-list-head"><h2 id="clipsList">设备录像</h2><span>共 {{ count }} 段</span></div>
-<ol>{% for name, date, size in entries %}<li><a class="uc-clip" href="{{ url_for('recordings',page=page,clip=name) }}#clipPlayer"
-{% if name == selected[0] %}aria-current="true"{% endif %}><span class="uc-icon">""" + _PLAY + """</span>
-<span><strong>{{ date }}</strong><br><small>{{ size }}</small></span></a></li>{% endfor %}</ol>
-{% if prev or more %}<div class="uc-actions">{% if prev %}<a class="button" href="{{ url_for('recordings',page=page-1) }}">上一页</a>{% endif %}
-{% if more %}<a class="button" href="{{ url_for('recordings',page=page+1) }}">下一页</a>{% endif %}</div>{% endif %}
-</aside></div>
-<dialog id="deleteClip" class="uc-dialog" aria-labelledby="deleteTitle">
-<h2 id="deleteTitle">删除这段录像？</h2><p>{{ selected[1] }} 的录像将从树莓派删除，无法恢复。</p>
-<footer><button type="button" id="cancelDelete" autofocus>取消</button>
-<form method="post" action="{{ url_for('recording_delete',name=selected[0]) }}">""" + _CSRF + """
-<button type="submit" class="danger">删除录像</button></form></footer></dialog>
-<script>
-const d = document.getElementById('deleteClip');
-document.getElementById('openDelete').addEventListener('click', () => d.showModal());
-document.getElementById('cancelDelete').addEventListener('click', () => d.close());
-</script>
-{% else %}
-<section class="uc-player uc-empty"><h2>还没有录像</h2><p>在直播页按「开始录制」。录完的视频会出现在这里。</p><a class="button" href="/">前往直播</a></section>
-{% endif %}
-</main></body></html>"""
-
 _LIVE_RECORD_JS = """
 <script>
 (() => {
@@ -626,20 +587,6 @@ document.addEventListener('pointerdown',e=>{if(!moreMenu.contains(e.target))more
 </script>"""
     return _apply_shell(markup.replace("</body>",script+"</body>",1), "live")
 
-def _apply_clips(markup):
-    from re import sub
-    bar = '''<header class="mac-bar"><div class="mac-bar-title"><h1>录像库</h1><small>保存在此设备</small></div>
-<div class="mac-actions">{% if entries %}<a class="button" href="{{ url_for('recording_media',name=selected[0],download=1) }}">''' + _symbol("download") + '''下载</a>
-<button class="icon-only danger" type="button" id="openDelete" aria-label="删除当前录像" title="删除当前录像">''' + _symbol("trash") + '''</button>{% endif %}
-<form method="post" action="/logout" class="mac-mobile-logout">''' + _CSRF + '''<button type="submit" class="icon-only" aria-label="退出登录">''' + _symbol("logout") + '''</button></form>
-</div></header>'''
-    markup = sub(r'<div class="uc-title">.*?</span>{% endif %}</div>', bar, markup, count=1, flags=16)
-    markup = sub(r'<div class="uc-actions">\s*<a class="button" href="{{ url_for\(\'recording_media\',name=selected\[0\],download=1\) }}">下载 MP4</a>.*?</div></section>',
-                 '<div class="uc-actions uc-actions-status">可用空间：{{ free if free is not none else "未知" }}{% if free is not none %} GB{% endif %}</div></section>',
-                 markup, count=1, flags=16)
-    markup = markup.replace('class="uc-player uc-empty"', 'class="uc-player uc-empty mac-empty"')
-    return _apply_shell(markup, "clips")
-
 def _apply_wifi(markup):
     from re import sub
     head = '''<header class="mac-bar"><div class="mac-bar-title"><h1>无线网络</h1><small>设备设置</small></div>
@@ -653,7 +600,6 @@ def _apply_wifi(markup):
 
 _MAC_CSS = _MAC_CSS.replace("@media(max-width:1020px)",".mac-mobile-logout{display:none!important}@media(max-width:760px){.mac-mobile-logout{display:block!important}}@media(max-width:1020px)")
 DASHBOARD_TEMPLATE = _apply_live(DASHBOARD_TEMPLATE)
-RECORDINGS_TEMPLATE = _apply_clips(RECORDINGS_TEMPLATE)
 WIFI_TEMPLATE = _apply_wifi(WIFI_TEMPLATE)
 LOGIN_TEMPLATE = LOGIN_TEMPLATE.replace("<body>", '<body class="mac-login">', 1).replace("</head>", _MAC_CSS + "</head>", 1)
 
@@ -680,10 +626,10 @@ _DOCK_CSS = """
 .mac-dock-bar h2{display:flex;align-items:center;gap:8px}
 .mac-dock-bar .mac-icon{color:var(--accent)}
 .mac-dock .mac-dock-close{width:35px;min-height:35px;border-radius:50%;padding:0;font-size:21px;line-height:1;font-weight:400}
-.mac-dock iframe{display:block;width:100%;height:min(66dvh,640px);min-height:200px;border:0;background:var(--panel)}
+.mac-dock iframe{display:block;width:100%;height:clamp(200px,var(--archive-content,400px),min(66dvh,640px));border:0;background:var(--panel)}
 @media(max-width:760px){
  .mac-dock{left:8px;right:8px;top:auto;bottom:max(68px,calc(env(safe-area-inset-bottom) + 60px));width:auto}
- .mac-dock iframe{height:43dvh;min-height:175px}
+ .mac-dock iframe{height:clamp(175px,var(--archive-content,385px),43dvh)}
  .mac-dock-bar{cursor:default;touch-action:auto}
 }
 body.mac-embed .mac-app{display:block;margin:0;padding:0;min-height:unset}
@@ -745,8 +691,10 @@ _DOCK_JS = """
     if(e.key==='Escape'&&!e.defaultPrevented&&!document.querySelector('#previewMore[open]')) hide();
   });
   window.addEventListener('message',e=>{
-    if(e.origin===window.location.origin && e.source===frame.contentWindow &&
-       e.data==='pilens:close-recordings-dock') hide();
+    if(e.origin!==window.location.origin || e.source!==frame.contentWindow) return;
+    if(e.data==='pilens:close-recordings-dock') hide();
+    if(e.data?.type==='pilens:archive-size' && Number.isFinite(e.data.height))
+       pane.style.setProperty('--archive-content',Math.max(175,Math.min(1800,e.data.height))+'px');
   });
 })();
 </script>
@@ -758,6 +706,14 @@ if(window.parent!==window){
     if(e.key==='Escape'&&!document.querySelector('dialog[open]'))
       window.parent.postMessage('pilens:close-recordings-dock',window.location.origin);
   });
+  const content=document.getElementById('appMain');
+  if(content && typeof ResizeObserver!=='undefined'){
+    let previous=0;
+    new ResizeObserver(()=>{
+      const height=Math.ceil(content.getBoundingClientRect().height);
+      if(height>0&&height!==previous){previous=height;window.parent.postMessage({type:'pilens:archive-size',height},window.location.origin);}
+    }).observe(content);
+  }
 }
 </script>
 """
@@ -767,16 +723,211 @@ DASHBOARD_TEMPLATE = DASHBOARD_TEMPLATE.replace(
     '</section>\n<details class="mac-details"', '</section>' + _DOCK + '\n<details class="mac-details"',1
 ).replace("</head>", _DOCK_CSS + "</head>", 1).replace("</body>", _DOCK_JS + "</body>", 1)
 
+# Shared by the floating viewer and the standalone archive. Only the list is
+# refreshed when a new recording is finalized; the media element stays mounted.
+_LIBRARY_CSS = """
+<style>
+.archive{display:grid;grid-template-columns:minmax(148px,35%) minmax(0,1fr);gap:0;border:var(--bar-line);border-radius:13px;overflow:clip;background:var(--panel);min-width:0}
+.archive-list{padding:0;border-right:var(--bar-line);background:var(--sub);min-width:0}
+.archive-list-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px 10px 7px}
+.archive-icon-button{width:32px;min-height:31px;padding:0;border-radius:8px}
+.archive-icon-button .mac-icon{width:16px;height:16px}
+.archive-summary{display:block;color:var(--muted);padding:0 10px 7px;font-size:11px}
+.archive-rows{list-style:none;margin:0;padding:0 6px 6px;max-height:440px;overflow:auto}
+.archive-rows button{border:0;width:100%;text-align:left;justify-content:flex-start;background:transparent;border-radius:8px;padding:7px;gap:7px;min-height:42px}
+.archive-rows button:hover,.archive-rows button[aria-current=true]{background:var(--sel)}
+.archive-rows .label{display:grid;gap:0;min-width:0}
+.archive-rows time{line-height:1.22;font-weight:650;font-variant-numeric:tabular-nums}
+.archive-rows small{white-space:nowrap;font-size:10px}
+.archive-rows .archive-clip-icon{width:23px;height:23px;display:grid;place-items:center;border-radius:5px;background:var(--panel);color:var(--accent);flex:none}
+.archive-rows .archive-clip-icon .mac-icon{width:13px;height:13px}
+.archive-rows .archive-none{padding:14px 6px;color:var(--muted);font-size:12px}
+.archive-pages{padding:0 7px 8px;display:flex;gap:4px;align-items:center;justify-content:space-between}
+.archive-pages button{min-height:29px;padding:3px 7px;font-size:11px}
+.archive-detail{min-width:0;display:flex;flex-direction:column}
+.archive-detail h2{font-size:14px;overflow-wrap:anywhere}
+.archive-detail-head{padding:10px 12px 8px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:flex-start}
+.archive-detail-head h2 small{display:block;font-size:11px;font-weight:400;margin-top:2px}
+.archive-detail video{display:block;width:100%;max-height:460px;aspect-ratio:4/3;background:#08090a;border:0;border-radius:0;object-fit:contain}
+.archive-empty{display:grid;place-content:center;justify-items:center;text-align:center;gap:6px;color:var(--muted);padding:20px;min-height:168px}
+.archive-empty .mac-icon{width:27px;height:27px;color:var(--accent)}
+.archive-empty p{font-size:12px}
+.archive-actions{display:flex;gap:6px;align-items:center}
+.archive-actions .button{min-height:31px;font-size:12px;padding:4px 7px}
+.archive-delete{color:var(--bad);min-height:31px}
+.archive-note{color:var(--muted);min-height:24px;padding:5px 11px;font-size:11px}
+.archive-note:empty{display:none}
+.archive-status{padding:3px 10px;color:var(--muted);font-size:11px}
+.archive [hidden],dialog [hidden]{display:none!important}
+body.mac-embed .archive{border:0;border-radius:0}
+body.mac-embed .mac-main{padding:0}
+body.mac-embed .archive-standalone-head{display:none}
+body.mac-embed .archive-detail video{max-height:345px}
+body.mac-embed .archive-rows{max-height:350px}
+@media(max-width:510px){
+ .archive{display:flex;flex-direction:column}
+ .archive-detail{order:-1}.archive-list{border-right:0;border-top:var(--bar-line)}
+ .archive-detail video,body.mac-embed .archive-detail video{aspect-ratio:16/9;max-height:175px}
+ .archive-rows,body.mac-embed .archive-rows{max-height:235px}
+}
+</style>
+"""
+_LIBRARY_HTML = """
+{% for alert in get_flashed_messages() %}<p class="archive-status" role="status">{{ alert }}</p>{% endfor %}
+<div class="archive" id="archive" data-page="{{ page }}" data-revision="{{ revision }}"
+     data-picked="{{ selected[0] if selected else '' }}" data-embed="{{ 1 if embed else 0 }}"
+     data-csrf="{{ csrf_token }}">
+  <aside class="archive-list" aria-label="录像列表">
+    <div class="archive-list-head"><h2>录像</h2><button type="button" id="archiveRefresh" class="archive-icon-button" title="刷新录像" aria-label="刷新录像">""" + _symbol("refresh") + """</button></div>
+    <span class="archive-summary" id="archiveSummary">{{ count }} 段{% if free is not none %} · 可用 {{ free }} GB{% endif %}</span>
+    <p class="archive-note" id="archiveListNotice" role="status"></p>
+    <ul id="archiveRows" class="archive-rows">
+    {% for name,date,size in entries %}
+    <li><button type="button" data-file="{{ name }}" data-date="{{ date }}" data-size="{{ size }}"{% if selected and name==selected[0] %} aria-current="true"{% endif %}>
+    <span class="archive-clip-icon">""" + _symbol("clips") + """</span><span class="label"><time>{{ date }}</time><small>{{ size }}</small></span></button></li>
+    {% else %}<li class="archive-none">暂无录像</li>{% endfor %}
+    </ul>
+    <div class="archive-pages" id="archivePages" {% if not prev and not more %}hidden{% endif %}>
+      <button type="button" id="archivePrevious" {% if not prev %}disabled{% endif %}>上一页</button>
+      <span id="archivePageLabel">第 {{ page }} 页</span>
+      <button type="button" id="archiveNext" {% if not more %}disabled{% endif %}>下一页</button>
+    </div>
+  </aside>
+  <section class="archive-detail" aria-label="录像回看">
+    <div id="archiveSelection" {% if not selected %}hidden{% endif %}>
+      <div class="archive-detail-head">
+        <h2 id="archiveTitle">{{ selected[1] if selected else '' }}<small id="archiveMeta">{{ selected[2] if selected else '' }}</small></h2>
+        <div class="archive-actions">
+          <a id="archiveDownload" class="button" href="{{ url_for('recording_media',name=selected[0],download=1) if selected else '#' }}">""" + _symbol("download") + """下载</a>
+          <button id="archiveDelete" class="archive-icon-button archive-delete" type="button" title="删除所选录像" aria-label="删除所选录像">""" + _symbol("trash") + """</button>
+        </div>
+      </div>
+      <video id="archiveVideo" {% if selected %}src="{{ url_for('recording_media',name=selected[0]) }}"{% endif %} controls playsinline preload="metadata"></video>
+    </div>
+    <div id="archiveEmpty" class="archive-empty" {% if selected %}hidden{% endif %}>
+      """ + _symbol("clips") + """<h2>还没有可回看的录像</h2><p>在直播页停止录制后，保存完成的录像会自动显示。</p>
+    </div>
+    <p class="archive-note" id="archiveNotice" role="status"></p>
+  </section>
+</div>
+<dialog id="archiveDeleteDialog" class="uc-dialog" aria-labelledby="archiveDeleteTitle">
+  <h2 id="archiveDeleteTitle">删除这段录像？</h2><p id="archiveDeleteText">这段录像将从设备删除，无法恢复。</p>
+  <footer><button type="button" id="archiveCancelDelete" autofocus>取消</button><button class="danger" type="button" id="archiveConfirmDelete">删除录像</button></footer>
+</dialog>
+<template id="archiveClipIcon">""" + _symbol("clips") + """</template>
+"""
+_LIBRARY_JS = """
+<script>
+(() => {
+ const q=id=>document.getElementById(id), root=q('archive'), video=q('archiveVideo'), rows=q('archiveRows');
+ const dialog=q('archiveDeleteDialog'), del=q('archiveConfirmDelete');
+ let picked=root.dataset.picked, revision=root.dataset.revision, page=Number(root.dataset.page);
+ let busy=false,t=null,noticeTimer=null,willDelete='';
+ const clipURL=(name)=>'/recordings/media/'+encodeURIComponent(name);
+ const valid=(name)=>/^\\d{8}-\\d{6}-[a-f0-9]{8}\\.mp4$/.test(name);
+ function report(message,target='archiveNotice') {
+   const el=q(target);el.textContent=message;
+   if(target==='archiveListNotice'){clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>el.textContent='',4800);}
+ }
+ function setPicked(row){
+   const name=row?row.dataset.file:'';
+   if(name&&!valid(name))return;
+   if(name!==picked){
+     picked=name;
+     if(picked) video.src=clipURL(picked);
+     else {video.pause();video.removeAttribute('src');video.load();}
+   }
+   q('archiveSelection').hidden=!picked; q('archiveEmpty').hidden=!!picked;
+   if(row){
+     const title=q('archiveTitle'),meta=q('archiveMeta');
+     title.replaceChildren(document.createTextNode(row.dataset.date),meta);meta.textContent=row.dataset.size;
+     q('archiveDownload').href=clipURL(picked)+'?download=1';
+     q('archiveDeleteText').textContent='「'+row.dataset.date+'」将从设备删除，无法恢复。';
+   }
+   for(const btn of rows.querySelectorAll('[data-file]')){
+     if(picked&&btn.dataset.file===picked)btn.setAttribute('aria-current','true');
+     else btn.removeAttribute('aria-current');
+   }
+ }
+ function replaceRows(data){
+   const focusName=rows.contains(document.activeElement)?document.activeElement.dataset.file:'';
+   const previous=rows.scrollTop;
+   const next=document.createDocumentFragment();
+   if(!data.entries.length){const li=document.createElement('li');li.className='archive-none';li.textContent='暂无录像';next.append(li);}
+   for(const entry of data.entries){
+     if(!valid(entry[0])) continue;
+     const li=document.createElement('li'), btn=document.createElement('button');
+     btn.type='button';[btn.dataset.file,btn.dataset.date,btn.dataset.size]=entry;
+     const icon=document.createElement('span');icon.className='archive-clip-icon';
+     icon.append(q('archiveClipIcon').content.cloneNode(true));
+     const details=document.createElement('span');details.className='label';
+     const date=document.createElement('time'),size=document.createElement('small');
+     date.textContent=entry[1];size.textContent=entry[2];details.append(date,size);btn.append(icon,details);li.append(btn);next.append(li);
+   }
+   rows.replaceChildren(next);
+   rows.scrollTop=previous;
+   const getRow=name=>Array.from(rows.querySelectorAll('[data-file]')).find(b=>b.dataset.file===name);
+   if(focusName)getRow(focusName)?.focus({preventScroll:true});
+   const current=picked?getRow(picked):null;
+   if(current)current.setAttribute('aria-current','true');
+   else if(!(picked&&data.selected_exists))setPicked(rows.querySelector('[data-file]'));
+   page=data.page;
+   q('archiveSummary').textContent=data.count+' 段'+(data.free===null?'':' · 可用 '+data.free+' GB');
+   q('archivePages').hidden=!(data.prev||data.more);
+   q('archivePrevious').disabled=!data.prev;q('archiveNext').disabled=!data.more;
+   q('archivePageLabel').textContent='第 '+page+' 页';
+ }
+ async function refresh(requestedPage=page,force=false,highlight=false){
+   if(busy) return;
+   busy=true;
+   try{
+     const params=new URLSearchParams({page:requestedPage,selected:picked});
+     if(!force&&requestedPage===page)params.set('rev',revision);
+     const response=await fetch('/api/recordings/library?'+params,{cache:'no-store'});
+     if(response.status===304)return;
+     if(response.status===401){report('登录已过期，请关掉录像库后重新登录。');return;}
+     if(!response.ok)throw new Error();
+     const data=await response.json(), changed=data.revision!==revision;
+     const oldCount=Number(q('archiveSummary').textContent.split(' ')[0]);
+     revision=data.revision;replaceRows(data);
+     if(changed&&data.count>oldCount)report('新录像已保存','archiveListNotice');
+     else if(highlight)report('列表已更新','archiveListNotice');
+   }catch{if(force)report('暂时无法更新录像列表，请重试。');}
+   finally{busy=false;}
+ }
+ rows.addEventListener('click',e=>{
+   const row=e.target.closest('button[data-file]');
+   if(!row)return;
+   setPicked(row);
+   if(window.innerWidth<=510)q('archiveSelection').scrollIntoView({block:'nearest'});
+ });
+ q('archivePrevious').addEventListener('click',()=>refresh(page-1,true));
+ q('archiveNext').addEventListener('click',()=>refresh(page+1,true));
+ q('archiveRefresh').addEventListener('click',()=>refresh(page,true,true));
+ q('archiveDelete').addEventListener('click',()=>{if(picked){willDelete=picked;dialog.showModal();}});
+ q('archiveCancelDelete').addEventListener('click',()=>dialog.close());
+ del.addEventListener('click',async()=>{
+   if(!valid(willDelete)||del.disabled)return;
+   del.disabled=true;
+   try{
+     const response=await fetch('/recordings/delete/'+encodeURIComponent(willDelete),{
+       method:'POST',headers:{Accept:'application/json'},body:new URLSearchParams({csrf_token:root.dataset.csrf})});
+     if(!response.ok)throw new Error();
+     dialog.close();report('已删除录像');if(!busy)await refresh(page,true);
+   }catch{dialog.close();report('没能删除录像，请重新登录后再试。');}
+   finally{del.disabled=false;willDelete='';}
+ });
+ const poll=async()=>{await refresh();t=setTimeout(poll,1700);};
+ poll();
+ window.addEventListener('pagehide',()=>clearTimeout(t),{once:true});
+})();
+</script>
+"""
+RECORDINGS_TEMPLATE = _apply_shell(_HEAD + "<title>录像库 · PiLens</title>" + _BASE + _RECORD_CSS + _DOCK_CSS + _LIBRARY_CSS + """
+</head><body><main class="uc-shell">
+<header class="mac-bar archive-standalone-head"><div class="mac-bar-title"><h1>录像库</h1><small>保存在此设备</small></div></header>
+""" + _LIBRARY_HTML + """
+</main>""" + _LIBRARY_JS + _DOCK_CHILD_JS + "</body></html>", "clips")
 RECORDINGS_TEMPLATE = RECORDINGS_TEMPLATE.replace(
-    '<body class="">', '<body class="{% if embed %}mac-embed{% endif %}">',1
-).replace(
-    "page=page,clip=name", "page=page,clip=name,embed=1 if embed else None"
-).replace(
-    "page=page-1", "page=page-1,embed=1 if embed else None"
-).replace(
-    "page=page+1", "page=page+1,embed=1 if embed else None"
-).replace(
-    "url_for('recording_delete',name=selected[0])", "url_for('recording_delete',name=selected[0],embed=1 if embed else None)"
-).replace(
-    '<a class="button" href="/">前往直播</a>', '{% if not embed %}<a class="button" href="/">前往直播</a>{% endif %}'
-).replace("</head>", _DOCK_CSS + "</head>",1).replace("</body>", _DOCK_CHILD_JS + "</body>",1)
+    '<body class="">','<body class="{% if embed %}mac-embed{% endif %}">',1
+)

@@ -46,8 +46,11 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(self.client.post("/recordings/start").status_code, 401)
         self.assertEqual(self.client.get("/api/recordings/status").status_code, 401)
         token = self.sign_in()
+        empty = self.client.get("/api/recordings/library").json
+        self.assertEqual(empty["count"], 0)
+        self.assertEqual(self.client.get("/api/recordings/library?rev="+empty["revision"]).status_code, 304)
         self.assertIn("recControl", self.client.get("/").get_data(as_text=True))
-        self.assertIn("还没有录像", self.client.get("/recordings").get_data(as_text=True))
+        self.assertIn("还没有可回看的录像", self.client.get("/recordings").get_data(as_text=True))
         self.assertIn('id="recordingsDock"', self.client.get("/").get_data(as_text=True))
         self.assertEqual(self.client.get("/recordings").headers["X-Frame-Options"], "DENY")
         dock = self.client.get("/recordings?embed=1")
@@ -63,8 +66,12 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(self.client.post("/recordings/stop", data=token).status_code, 303)
         self.state("idle")
         name = self.rec.files()[0][0][0]
+        fresh = self.client.get("/api/recordings/library?rev="+empty["revision"]).json
+        self.assertEqual(fresh["entries"][0][0], name)
+        self.assertNotEqual(fresh["revision"], empty["revision"])
+        self.assertTrue(self.client.get("/api/recordings/library?selected="+name).json["selected_exists"])
         dock = self.client.get("/recordings?embed=1").get_data(as_text=True)
-        self.assertIn("embed=1#clipPlayer", dock)
+        self.assertIn("data-file=", dock)
         path = self.rec.file(name)
         probe = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name",
                                          "-of", "default=nw=1:nk=1", str(path)], text=True)
@@ -82,6 +89,7 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(self.client.get("/recordings/delete/" + name).status_code, 405)
         self.assertEqual(self.client.post("/recordings/delete/" + name, data=token).status_code, 303)
         self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.get("/api/recordings/library?rev="+fresh["revision"]).json["count"], 0)
 
     def test_low_space_rejects_recording(self):
         self.rec.reserve = 2**60
