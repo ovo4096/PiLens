@@ -41,11 +41,11 @@ button.primary:hover{background:#a9f7e3}
 .error{color:var(--bad);margin-bottom:.2rem}
 </style></head><body><main class="panel"><header class="identity">
 """ + _MARK + """
-<div><h1>PiLens</h1><p class="muted">树莓派摄像头管理</p></div></header>
+<div><h1>PiLens</h1><p class="muted">登录本机摄像头</p></div></header>
 <form method="post" action="/login">
 """ + _CSRF + """
 {% if error %}<p class="error" role="alert" id="login-error">{{ error }}</p>{% endif %}
-<label for="password">访问密码</label>
+<label for="password">设备访问密码</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required autofocus{% if error %} aria-invalid="true" aria-describedby="login-error"{% endif %}>
 <button class="primary" type="submit">登录</button>
 </form></main></body></html>
@@ -225,7 +225,7 @@ dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:any
       authExpired = false;
       el("signIn").hidden = true;
       lastStatus = s;
-      const modeLabels = {"mjpeg": "MJPEG", "hardware": "硬件编码", "software": "软件编码"};
+      const modeLabels = {"mjpeg":"MJPEG","hardware":"硬件编码","software":"软件编码","balanced":"均衡","low-latency":"低延迟","detail":"清晰"};
       el("mode").textContent = typeof s.mode === "string" && s.mode ?
         (Object.hasOwn(modeLabels, s.mode) ? modeLabels[s.mode] : s.mode) : "—";
       el("resolution").textContent = numeric(s.width) && numeric(s.height) ?
@@ -355,7 +355,7 @@ _LIVE_RECORD_JS = """
     button.disabled=busy||!data.available;
     button.setAttribute('aria-pressed',String(enabled));
     button.title=enabled?'关闭看家模式':'开启看家模式';
-    const message=data.message||(data.recording?'正在安防录制':enabled?'看家中 · 明显变化后自动录像':'看家模式关闭 · 开启后自动检测画面变化');
+    const message=data.message||(data.recording?'正在安防录制':enabled?'看家已开启，相机在后台检测画面':'已关闭，不会自动录像');
     if(note.textContent!==message)note.textContent=message;
   }
   async function poll(){
@@ -389,55 +389,10 @@ _LIVE_RECORD_JS = """
 
 DASHBOARD_TEMPLATE = DASHBOARD_TEMPLATE.replace("</head>", _RECORD_CSS + "</head>").replace("</body>", _LIVE_RECORD_JS + "</body>")
 
-WIFI_TEMPLATE = _HEAD + "<title>无线网络 · PiLens</title>" + _BASE + _RECORD_CSS + """
-<style>
-.net-form{display:grid;gap:.9rem;max-width:460px;padding:16px}
-.net-form label{display:grid;gap:.28rem;color:var(--muted)}
-.net-form input:not([type=checkbox]),.net-form select{width:100%;padding:.58rem .7rem;background:#0d1721;border:1px solid #3a5163;color:var(--ink);border-radius:8px;font:inherit}
-.net-form .check{display:flex;align-items:center;gap:.55rem}
-.net-copy{padding:0 16px 16px;color:var(--muted)}
-.net-copy p{margin:.55rem 0}
-.net-copy code{overflow-wrap:anywhere;color:var(--ink)}
-</style></head><body><main class="uc-shell">
-<header class="uc-header"><div class="identity">""" + _MARK + """
-<div><strong>PiLens</strong><p>设备管理</p></div></div>""" + _REC_NAV + """</header>
-<div class="uc-title"><div><h1>无线网络</h1><p>试连后确认，才会保存新网络</p></div></div>
-<section class="uc-player">
-<div class="uc-player-head"><h2>{% if status.state in ['connecting','ready','queued'] %}正在试连{% else %}连接新 Wi-Fi{% endif %}</h2>
-<a class="button" href="/wifi">刷新状态</a></div>
-{% for alert in get_flashed_messages() %}<p role="status" class="uc-actions">{{ alert }}</p>{% endfor %}
-{% if status.error or status.last_error %}<p role="alert" class="uc-actions">{{ status.error or status.last_error }}</p>{% endif %}
-{% if status.state in ['connecting','ready','queued'] %}
-<div class="net-copy">
-{% if status.ssid %}<p>目标网络：<strong>{{ status.ssid }}</strong>，约剩 {{ status.remaining }} 秒</p>{% endif %}
-<p>先让电脑或手机连上新网络，然后重新打开 PiLens 并确认。三分钟内未确认，树莓派会自动退回原网络。</p>
-<p>设备地址可在新路由器的设备列表里查看，也可尝试用原来的 <code>.local</code> 主机名。</p></div>
-<div class="uc-actions">
-{% if status.state == 'ready' %}
-<form method="post" action="/wifi/confirm">""" + _CSRF + """<button type="submit">确认并保存</button></form>{% endif %}
-{% if status.state != 'queued' %}
-<form method="post" action="/wifi/rollback">""" + _CSRF + """<button type="submit">退回原网络</button></form>{% endif %}</div>
-{% elif not status.error and safe %}
-<form id="wifiChange" class="net-form" method="post" action="/wifi/start">""" + _CSRF + """
-<label>网络名称（SSID）<input name="ssid" maxlength="32" required autocomplete="off"></label>
-<label>安全类型<select name="security" id="wifiSecurity"><option value="wpa-psk">WPA / WPA2 个人</option><option value="sae">WPA3 个人</option><option value="open">开放网络</option></select></label>
-<label id="wifiPasswordLabel">Wi-Fi 密码<input id="wifiPassword" name="password" type="password" autocomplete="new-password" maxlength="64" required></label>
-<label class="check"><input name="hidden" type="checkbox">这是隐藏网络</label>
-<button type="submit">试连新网络</button>
-</form><p class="net-copy">切换无线网络时，直播和网页会短暂断开，设备上的录像仍会继续。{% if plain_http %} 仅在可信网络使用。{% endif %}</p>
-<script>
-const security=document.querySelector('#wifiSecurity'), pass=document.querySelector('#wifiPassword');
-security.addEventListener('change',()=>{const open=security.value==='open';pass.disabled=open;pass.required=!open;if(open)pass.value='';document.querySelector('#wifiPasswordLabel').hidden=open;});
-document.querySelector('#wifiChange').addEventListener('submit',e=>{if(!confirm('试连会暂时断开当前连接，确认继续？'))e.preventDefault();});
-</script>
-{% elif not status.error %}
-<div class="net-copy"><p>当前是普通 HTTP。为防止 Wi-Fi 密码被旁路读取，请通过 HTTPS 或 SSH 转发打开这个页面后再填写密码。</p>
-<p>在电脑终端运行：</p><p><code>ssh -N -L 127.0.0.1:19001:127.0.0.1:9001 用户名@设备地址</code></p>
-<p>保持终端打开，然后访问 <a href="http://127.0.0.1:19001/wifi">本机安全入口</a>。如果设备使用了其他端口，请替换命令中的 9001。</p></div>
-{% endif %}</section></main></body></html>"""
-
 # Navigation and toolbars share the same shell; video and settings remain opaque.
 _MAC_ICON = {
+    "photo": "M3 7h5l2-2h4l2 2h5v12H3z M15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+    "watch": "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z M9 12l2 2 4-4",
     "live": "M4 6h10v12H4z M14 10l6-3v10l-6-3",
     "clips": "M4 7h16v12H4z M4 10h16 M8 4l4 3m2-3 4 3 M10 13l4 2-4 2z",
     "wifi": "M3 9a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0m-9 3a4.5 4.5 0 0 1 6 0m-3 3v.05",
@@ -458,7 +413,7 @@ def _navlink(url, title, icon, active):
 def _sidebar(active):
     return (
         '<aside class="mac-sidebar" aria-label="PiLens"><a class="mac-brand" href="/">' + _MARK +
-        '<span><strong>PiLens</strong><small>摄像头控制台</small></span></a><nav aria-label="主导航">' +
+        '<span><strong>PiLens</strong><small>本机摄像头</small></span></a><nav aria-label="主导航">' +
         '<div class="mac-group">监看</div>' + _navlink("/", "实时画面", "live", active) +
         '{% if config.get("PILENS_RECORDING_UI") %}' + _navlink("/recordings", "录像库", "clips", active) + '{% endif %}' +
         '{% if config.get("PILENS_WIFI_UI") %}<div class="mac-group">设备</div>' +
@@ -471,124 +426,136 @@ def _sidebar(active):
 _MAC_CSS = """
 <style>
 :root{
-  color-scheme:light dark;
-  --bg:#f3f4f6;--panel:#fff;--ink:#16171a;--muted:#626770;--edge:#dce0e6;
-  --mint:#137b51;--warn:#8d5600;--bad:#b42332;--accent:#0959c7;--sel:#dceafa;
-  --glass:rgba(246,247,250,.88);--sub:#f0f2f4;--btn:#fff;--cast:0 5px 22px #191e2910;
-  --bar-line:1px solid color-mix(in srgb,var(--edge),transparent 10%);
+ color-scheme:light dark;
+ --bg:#f5f6f8;--panel:#fff;--sub:#eff1f5;--ink:#191f2b;--muted:#545f71;--edge:#d8dee8;
+ --accent:#175ec5;--primary:#175ec5;--on-primary:#fff;--sel:#e3edfc;--mint:#0c704c;--warn:#855000;--bad:#a42235;
+ --glass:rgba(247,248,251,.94);--btn:#fff;--cast:0 4px 18px #182b4510;--bar-line:1px solid var(--edge);
+ --video:#101319;--video-deck:#141a23;--video-edge:#2b3545;--radius:14px;
 }
 @media(prefers-color-scheme:dark){:root{
-  --bg:#18191c;--panel:#242629;--ink:#f2f3f5;--muted:#b1b5bc;--edge:#404348;
-  --mint:#82d6a7;--warn:#efd192;--bad:#ff9da6;--accent:#90bdff;--sel:#263d61;
-  --glass:rgba(39,41,46,.93);--sub:#2d3035;--btn:#303338;--cast:0 6px 24px #0003;
+ --bg:#15181e;--panel:#20242d;--sub:#292f3b;--ink:#f1f4f9;--muted:#b3bfd1;--edge:#3c4658;
+ --accent:#91bbff;--primary:#a3c9ff;--on-primary:#102644;--sel:#283e63;--mint:#88ddb3;--warn:#f0c981;--bad:#ff9fae;
+ --glass:rgba(28,32,41,.95);--btn:#262c37;--cast:0 5px 20px #0003;
 }}
-body{background:var(--bg);font:-apple-system-body;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC",sans-serif;font-size:14px;line-height:1.5;color:var(--ink)}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC",sans-serif}
+:where(button,input,select,summary,a){scroll-margin-block:80px}
 a{color:var(--accent)}
-h1,h2,strong{font-weight:640}
-h1{font-size:21px;line-height:1.28;letter-spacing:-.022em}
-h2{font-size:15px;letter-spacing:-.01em}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(24px,2.5vw,32px);line-height:1.14;letter-spacing:-.032em;font-weight:740}
+h2{font-size:15px;font-weight:680}
 small,.muted{color:var(--muted)}
-button,.button{min-height:37px;border:var(--bar-line);border-radius:9px;background:var(--btn);color:var(--ink);padding:6px 11px}
+button,.button,select,input{font:inherit}
+button,.button{min-height:40px;border:var(--bar-line);border-radius:9px;background:var(--btn);color:var(--ink);padding:6px 12px;gap:7px}
 button:hover,.button:hover{background:var(--sub)}
-button:disabled{cursor:default;color:var(--muted)}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.mac-icon{width:19px;height:19px;flex:none;vertical-align:middle}
-.mac-app{width:min(1600px,100%);margin:auto;display:grid;grid-template-columns:218px minmax(0,1fr);min-height:100dvh;gap:10px;padding:14px;align-items:start}
-.mac-sidebar{position:sticky;top:14px;min-height:calc(100dvh - 28px);display:flex;flex-direction:column;padding:14px 10px 10px;gap:18px;background:var(--glass);border:var(--bar-line);border-radius:18px;box-shadow:var(--cast);backdrop-filter:blur(14px)}
-.mac-brand{display:flex;gap:9px;align-items:center;padding:5px 6px;color:var(--ink);text-decoration:none;line-height:1.25}
-.mac-brand strong{display:block;font-size:17px;letter-spacing:-.025em}
-.mac-brand small{display:block;margin-top:3px;font-size:11px}
-.mac-brand .mark,.identity .mark{background:#1764d1;color:#fff;border-color:#ffffff31;border-radius:11px;box-shadow:0 1px 5px #0b58b633}
-.mac-brand .mark{width:34px;height:34px}.mac-brand .mark svg{width:21px;height:21px}
-.mac-sidebar nav{display:grid;gap:3px}
-.mac-group{padding:11px 10px 3px;font-size:11px;font-weight:660;color:var(--muted)}
-.mac-sidebar nav a,.mac-account button{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:8px;color:var(--ink);text-decoration:none;min-height:35px}
+button:disabled{cursor:default;color:var(--muted);opacity:.72}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.mac-icon{width:18px;height:18px;flex:none;vertical-align:middle}
+.mac-app{width:min(1720px,100%);margin:auto;min-height:100dvh;display:grid;grid-template-columns:208px minmax(0,1fr);align-items:start}
+.mac-sidebar{position:sticky;top:0;min-height:100dvh;display:flex;flex-direction:column;gap:28px;background:var(--glass);border-inline-end:var(--bar-line);padding:24px 14px 14px}
+.mac-brand{display:flex;align-items:center;gap:10px;margin:0 4px;color:var(--ink);text-decoration:none;line-height:1.2}
+.mac-brand strong{display:block;font-size:19px;letter-spacing:-.03em;font-weight:720}.mac-brand small{display:block;margin-top:4px;font-size:11px}
+.mac-brand .mark,.identity .mark{color:#fff;background:#1762cf;border:1px solid #ffffff38;border-radius:12px;box-shadow:none}
+.mac-brand .mark{width:38px;height:38px}.mac-brand .mark svg{width:23px;height:23px}
+.mac-sidebar nav{display:grid;gap:5px}
+.mac-group{color:var(--muted);font-size:11px;font-weight:650;padding:4px 9px}
+.mac-group:not(:first-child){margin-top:11px}
+.mac-sidebar nav a,.mac-account button{display:flex;min-height:42px;padding:7px 9px;gap:10px;align-items:center;border-radius:9px;color:var(--ink);text-decoration:none}
 .mac-sidebar nav a .mac-icon{color:var(--accent)}
-.mac-sidebar nav a[aria-current=page]{background:var(--sel);font-weight:640}
-.mac-sidebar nav a:hover:not([aria-current=page]),.mac-account button:hover{background:var(--sub)}
-.mac-account{margin-top:auto}.mac-account button{background:transparent;border:0;width:100%;justify-content:flex-start;color:var(--muted)}
-.mac-main{min-width:0;margin:0;width:100%;padding:0;max-width:none}
-.mac-bar{position:sticky;top:14px;z-index:2;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:9px 18px;padding:12px 15px;background:var(--glass);border:var(--bar-line);border-radius:14px;backdrop-filter:blur(14px);box-shadow:var(--cast);min-height:60px;margin-bottom:14px}
-.mac-bar-title small{display:block;margin-top:3px;font-size:12px}
-.mac-actions,.mac-settings-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
-.mac-actions form{margin:0}.mac-actions .icon-only{width:37px;padding:0}
-.mac-actions .uc-rec{background:var(--btn);color:var(--ink);border:var(--bar-line);font-weight:650}
-.mac-actions .uc-rec[data-state=recording],.mac-actions .uc-rec[data-state=starting]{background:var(--bad);border-color:transparent;color:#fff}
-@media(prefers-color-scheme:dark){.mac-actions .uc-rec[data-state=recording],.mac-actions .uc-rec[data-state=starting]{color:#2c1316}}
-.mac-actions .uc-rec[data-state=recording] .uc-rec-dot{background:currentColor;border-radius:2px}
-.mac-more{position:relative}
-.mac-more summary{width:37px;height:37px;display:grid;place-items:center;cursor:pointer;list-style:none;border:var(--bar-line);background:var(--btn);border-radius:9px}
+.mac-sidebar nav a[aria-current=page]{background:var(--sel);font-weight:680}
+.mac-sidebar nav a[aria-expanded=true]:not([aria-current=page]){background:var(--sub);box-shadow:inset 0 0 0 1px var(--edge);font-weight:650}
+.mac-sidebar nav a:hover:not([aria-current=page]):not([aria-expanded=true]),.mac-account button:hover{background:var(--sub)}
+.mac-account{margin-top:auto}.mac-account button{width:100%;justify-content:flex-start;border:0;background:none;color:var(--muted)}
+.mac-main{min-width:0;max-width:none;width:100%;margin:0;padding:25px clamp(16px,3vw,43px) 32px}
+.mac-bar{display:flex;align-items:center;justify-content:space-between;gap:10px 15px;min-height:54px;margin-bottom:19px}
+.mac-bar-title small{display:block;margin-top:5px;font-size:13px}.mac-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.mac-actions form{margin:0}.mac-actions .icon-only,.live-utility .icon-only{width:40px;padding:0}
+.mac-more{position:relative}.mac-more summary{width:40px;min-height:40px;display:grid;place-items:center;cursor:pointer;list-style:none;border:var(--bar-line);background:var(--btn);border-radius:9px}
 .mac-more summary::-webkit-details-marker{display:none}
-.mac-menu{position:absolute;right:0;top:calc(100% + 7px);min-width:155px;border:var(--bar-line);border-radius:11px;background:var(--panel);padding:4px;box-shadow:0 8px 26px #0003}
+.mac-menu{z-index:6;position:absolute;right:0;top:calc(100% + 7px);width:170px;background:var(--panel);border:var(--bar-line);border-radius:10px;box-shadow:var(--cast);padding:5px}
 .mac-menu button,.mac-menu a{width:100%;justify-content:flex-start;border:0;background:transparent}
 .mac-menu button:hover,.mac-menu a:hover{background:var(--sub)}
-.mac-live{overflow:clip;border:0;background:transparent;box-shadow:none}
-.mac-live .viewport{background:#08090b;border-radius:13px;width:100%;aspect-ratio:4/3;max-height:calc(100dvh - 170px);min-height:190px}
+.live-board{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,255px);gap:17px;align-items:start}
+.mac-live{border:var(--bar-line);border-radius:var(--radius);background:var(--panel);box-shadow:none;overflow:visible;min-width:0}
+.mac-live .viewport{border-radius:13px 13px 0 0;background:#0b0f16;aspect-ratio:4/3;max-height:min(69dvh,760px);min-height:180px}
 .mac-live .viewport:fullscreen{max-height:none;border-radius:0}
-.mac-live-foot{padding:9px 3px;display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
-.mac-live-foot .badge{color:var(--muted)}
-.mac-live-foot .badge[data-state=live]{color:var(--mint)}
-.mac-live-foot .badge[data-state=warn]{color:var(--warn)}
-.mac-live-foot .badge[data-state=error]{color:var(--bad)}
-.mac-live #recLiveNote{padding:0;color:var(--bad);font-size:12px}
-.mac-live #hint{padding:0;max-width:38rem}
-.mac-live #hint:empty{display:none}
-.mac-live-foot #signIn{margin:0}
-.mac-live .overlay{background:#17191de6;color:#fff;border-color:#41454d}
-.mac-details{border:var(--bar-line);border-radius:12px;background:var(--panel);margin-top:7px}
-.mac-details summary{cursor:pointer;padding:10px 14px;color:var(--muted);font-weight:620}
-.mac-details dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
-.mac-details .metric{min-width:0}
-.uc-layout{grid-template-columns:minmax(190px,265px) minmax(0,1fr);align-items:start;gap:12px}
-.uc-list{grid-column:1;grid-row:1}
-.uc-player{grid-column:2;grid-row:1}
-.uc-list,.uc-player{background:var(--panel);border:var(--bar-line);border-radius:13px}
-.uc-player video{background:#08090b;max-height:65dvh}
-.uc-list ol{padding:6px}
-.uc-list-head,.uc-player-head{padding:12px 15px}
-.uc-clip{padding:8px 10px}
-.uc-clip:hover,.uc-clip[aria-current=true]{background:var(--sel);border-color:transparent}
-.uc-icon{color:var(--accent);background:var(--sub)}
-.uc-actions .danger{color:var(--bad)}
-.uc-dialog{background:var(--panel);border:var(--bar-line)}
+.mac-live .overlay{background:#141b29;color:#fff;border-color:#4f5b71}
+.live-strip{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;padding:10px 12px}
+.live-utility{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.live-utility form{margin:0}
+.live-utility .uc-rec{color:var(--on-primary);background:var(--primary);border:1px solid transparent;min-height:40px;font-weight:700}
+.live-utility .uc-rec-dot{background:currentColor}.live-utility .uc-rec[data-state=starting],.live-utility .uc-rec[data-state=recording]{background:#9d263b;color:#fff}
+.live-utility .uc-rec[data-state=recording] .uc-rec-dot{border-radius:2px}
+.live-utility .uc-rec:disabled{opacity:.6}
+.live-connection{display:flex;align-items:center;gap:5px 10px;flex-wrap:wrap;min-width:0}
+.live-connection #feedState{font-size:12px;font-weight:650}
+.live-connection #recLiveNote{font-size:11px;color:var(--muted);padding:0}
+.live-connection #signIn{margin:0}
+.mac-live #hint{padding:0 12px 8px;font-size:12px}.mac-live #hint:empty{display:none}
+.live-inspector{display:grid;gap:11px;min-width:0}
+.live-inspector .inspector-box{border:var(--bar-line);border-radius:var(--radius);background:var(--panel);padding:14px}
+.inspector-heading{display:flex;gap:8px;align-items:center;margin-bottom:9px}.inspector-heading .mac-icon{color:var(--accent)}
+.inspector-eyebrow{color:var(--muted);font-size:11px;letter-spacing:.045em}
+.watch-row{display:flex;gap:9px;align-items:center;justify-content:space-between}
+.watch-row p{margin-top:3px;font-size:12px}
+.watch-row form{margin:0;flex:none}
+.mac-watch{width:48px;min-height:42px;border:0;background:none;padding:6px 2px}
+.mac-watch:hover{background:transparent}.mac-watch-track{position:relative;display:block;width:44px;height:25px;border-radius:20px;background:#788191;border:1px solid #637086}
+.mac-watch-track::after{content:"";position:absolute;top:2px;left:2px;width:19px;height:19px;background:#fff;box-shadow:0 1px 3px #0004;border-radius:50%;transition:transform .16s ease}
+.mac-watch[aria-pressed=true] .mac-watch-track{background:#1762cf;border-color:#1762cf}.mac-watch[aria-pressed=true] .mac-watch-track::after{transform:translateX(19px)}
+#motionNote{min-height:31px;margin-top:9px;color:var(--muted);font-size:12px;line-height:1.4}
+.mac-details summary{cursor:pointer;color:var(--ink);min-height:35px;padding:4px 0;font-weight:660}
+.mac-details summary small{font-size:11px;margin-inline-start:4px}
+.mac-details dl{padding:0}.mac-details .metric{padding:6px 0;font-size:11px;min-width:0}
+.mac-details .side-note{padding:6px 0 0;font-size:11px}
+.mac-sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+.mac-login{display:grid;place-items:center;background:var(--bg);padding:18px;min-height:100dvh}
+.mac-login main{width:min(100%,395px);padding:27px;border:var(--bar-line);border-radius:20px;background:var(--panel);box-shadow:var(--cast)}
+.mac-login h1{font-size:25px}.mac-login form{margin-top:22px;gap:9px}
+.mac-login label{font-size:13px;font-weight:680}
+.mac-login input[type=password],.wifi-field :is(input:not([type=checkbox]),select){background:var(--sub);color:var(--ink);border:var(--bar-line);border-radius:9px;min-height:44px;padding:8px 11px;min-width:0;width:100%}
+.mac-login .primary,.mac-primary{background:var(--primary);color:var(--on-primary);border:1px solid transparent;font-weight:670;min-height:44px}
+.mac-login .primary:hover,.mac-primary:hover{background:var(--primary);filter:brightness(.94)}
+.mac-login .primary{margin-top:6px;width:100%}
+.uc-dialog{background:var(--panel);border:var(--bar-line);border-radius:var(--radius);box-shadow:0 15px 55px #0005}
 .uc-dialog .danger{color:#fff;background:#a82f3b}
-.mac-empty{grid-column:auto}
-.mac-settings{max-width:690px}
-.mac-settings .uc-player-head{border-bottom:var(--bar-line)}
-.mac-settings .net-form{max-width:none;gap:0;padding:2px 16px 16px}
-.mac-settings .net-form label{grid-template-columns:minmax(120px,1fr) minmax(0,1.4fr);align-items:center;padding:10px 0;border-bottom:var(--bar-line);color:var(--ink)}
-.mac-settings .net-form input:not([type=checkbox]),.mac-settings .net-form select{background:var(--sub);color:var(--ink);border:var(--bar-line);padding:6px 10px}
-.mac-settings .net-form .check{display:flex}
-.mac-settings .net-form button[type=submit]{justify-self:end;margin-top:12px;background:#1463cc;color:#fff;border:1px solid transparent}
-.mac-settings .net-form label[hidden]{display:none}
-.mac-settings .net-copy{font-size:13px;color:var(--muted);padding-inline:16px}
-.mac-login{background:var(--bg)}
-.mac-login .card{background:var(--panel);border:var(--bar-line);box-shadow:var(--cast);border-radius:17px}
-.mac-login input[type=password]{background:var(--sub);color:var(--ink);border:var(--bar-line);border-radius:8px}
-.mac-login .primary{background:#1463cc;color:white;border:0}
-.mac-login .primary:hover{background:#0959bf}
-@media(max-width:1020px){.mac-app{grid-template-columns:176px minmax(0,1fr)}}
+.wifi-layout{max-width:900px;display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,250px);gap:17px;align-items:start}
+.wifi-panel,.wifi-guide{border:var(--bar-line);border-radius:var(--radius);background:var(--panel);padding:17px;min-width:0}
+.wifi-panel-head{padding-bottom:12px;margin-bottom:12px;border-bottom:var(--bar-line)}
+.wifi-panel-head p,.wifi-guide p,.wifi-help{font-size:12px;color:var(--muted);margin-top:6px}
+.wifi-guide h2{display:flex;gap:7px;align-items:center}.wifi-guide .mac-icon{color:var(--accent)}
+.wifi-guide ol{padding:0 0 0 19px;margin:9px 0 0;color:var(--muted);font-size:12px}.wifi-guide li+li{margin-top:5px}
+.wifi-form{display:grid;gap:13px}
+.wifi-field{display:grid;gap:5px;min-width:0;font-size:13px;font-weight:620}
+.wifi-field[hidden]{display:none}
+.wifi-pair{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.wifi-check{min-height:40px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.wifi-check input{width:17px;height:17px;accent-color:var(--accent)}
+.wifi-footer{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding-top:10px;border-top:var(--bar-line)}
+.wifi-footer form{margin:0}
+.wifi-message{color:var(--ink);padding:8px 10px;border-radius:8px;background:var(--sub);font-size:13px;margin-bottom:11px}.wifi-message[role=alert]{color:var(--bad);border:1px solid var(--bad)}
+.wifi-facts{display:grid;gap:5px;padding:0 0 10px}.wifi-facts .metric{padding:5px 0;gap:10px}
+.wifi-command{display:block;background:var(--sub);border-radius:7px;padding:8px;margin:8px 0;overflow-wrap:anywhere;white-space:normal}
+.mac-mobile-logout{display:none!important}
+.mac-embed .mac-main{padding:0}.mac-embed .mac-sidebar{display:none}
+@media(max-width:1180px) and (min-width:761px){.mac-app{grid-template-columns:174px minmax(0,1fr)}.live-board{grid-template-columns:minmax(0,1fr) minmax(200px,219px);gap:12px}}
+@media(max-width:1000px) and (min-width:761px){.live-board,.wifi-layout{grid-template-columns:minmax(0,1fr)}.live-inspector{grid-template-columns:1fr 1fr}}
 @media(max-width:760px){
- .mac-app{display:block;padding:8px 10px 80px}
- .mac-sidebar{position:fixed;z-index:3;top:auto;inset:auto max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));min-height:0;padding:4px;gap:0;border-radius:16px}
- .mac-sidebar nav{display:flex;justify-content:space-around;gap:4px}
- .mac-sidebar nav a{flex:1;min-height:51px;flex-direction:column;justify-content:center;gap:2px;font-size:11px;padding:4px 2px}
- .mac-brand,.mac-group{display:none}
- .mac-account{position:absolute;top:-50px;right:3px;margin:0;display:none}
- .mac-bar{top:8px;padding:10px 11px;min-height:54px;margin-bottom:10px}
- .mac-bar h1{font-size:19px}.mac-bar-title small{font-size:11px}
- .mac-live .viewport{max-height:65dvh}
- .uc-layout{display:flex;flex-direction:column}
- .uc-layout>*{width:100%}
- .uc-player{order:0}.uc-list{order:1}
- .mac-details dl{grid-template-columns:1fr}
- .mac-settings .net-form label{grid-template-columns:1fr;gap:3px}
+ .mac-app{display:block;padding:0 0 70px}
+ .mac-main{padding:12px 10px 22px}.mac-bar{margin-bottom:12px}.mac-bar h1{font-size:24px}.mac-bar-title small{font-size:12px}
+ .mac-sidebar{position:fixed;z-index:3;top:auto;inset:auto 0 0;min-height:0;padding:4px 8px max(5px,env(safe-area-inset-bottom));border:0;border-top:var(--bar-line);background:var(--glass);backdrop-filter:blur(12px)}
+ .mac-sidebar nav{display:flex;gap:6px}.mac-sidebar nav a{flex:1;min-height:49px;flex-direction:column;justify-content:center;gap:0;font-size:11px;padding:4px 2px}
+ .mac-brand,.mac-group,.mac-account{display:none}.mac-mobile-logout{display:block!important}
+ .live-board,.wifi-layout{display:flex;flex-direction:column;gap:11px}.live-board>* ,.wifi-layout>*{width:100%}
+ .mac-live .viewport{max-height:54dvh;min-height:150px}
+ .live-strip{padding:8px;gap:7px}.live-utility{gap:6px}.live-utility .icon-only,.mac-more summary{width:44px;min-height:44px}.live-utility .uc-rec{min-height:44px}
+ .live-connection{order:2;width:100%}.mac-details summary{min-height:37px}
+ .mac-embed .mac-app{padding:0}
+ .wifi-pair{grid-template-columns:1fr}
+ .wifi-footer .mac-primary{width:100%}
 }
-@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
- .mac-sidebar,.mac-bar{backdrop-filter:none;background:var(--panel);border-color:var(--muted)}
-}
-.mac-watch[aria-pressed="true"]{color:var(--accent);border-color:currentColor}
-#motionNote{color:var(--muted);margin:.35rem .85rem .65rem;font-size:.84rem}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){.mac-sidebar,.mac-dock-bar{backdrop-filter:none;background:var(--panel)}}
+@media(prefers-reduced-motion:reduce){.mac-watch-track::after{transition:none}}
 </style>
 """
 
@@ -601,48 +568,100 @@ def _apply_shell(markup, section, body_class=""):
     markup = markup.replace("</main>", "</main></div>", 1)
     return markup.replace("</head>", _MAC_CSS + "</head>", 1)
 
+
 def _apply_live(markup):
     from re import search, sub
     record = search(r'{% if recording_enabled %}<form id="liveRecord".*?</form>{% endif %}', markup, flags=16).group()
-    footer = '''<div class="mac-live-foot"><div class="badge" id="feedState" role="status"><span class="dot" aria-hidden="true"></span><span id="feedLabel">正在连接</span></div><p id="recLiveNote" role="status"></p><a id="signIn" class="button" href="/login" hidden>重新登录</a></div>{% if motion_enabled %}<p id="motionNote" role="status">看家模式关闭</p>{% endif %}'''
-    toolbar = '''<header class="mac-bar"><div class="mac-bar-title"><h1 id="preview-title">实时画面</h1><small>摄像头</small></div><div class="mac-actions">''' + record + '''
-{% if motion_enabled %}<form id="motionForm">''' + _CSRF + '''<button id="motionControl" class="mac-watch" type="submit" aria-pressed="false" disabled>看家</button></form>{% endif %}
+    toolbar = '''<header class="mac-bar"><div class="mac-bar-title"><h1 id="preview-title">实时画面</h1><small>预览、录制与看家</small></div>
+<form method="post" action="/logout" class="mac-mobile-logout">''' + _CSRF + '''<button type="submit" class="icon-only" aria-label="退出登录">''' + _symbol("logout") + '''</button></form></header>'''
+    footer = '''<div class="live-strip"><div class="live-connection">
+<div class="badge" id="feedState" role="status"><span class="dot" aria-hidden="true"></span><span id="feedLabel">正在连接</span></div>
+<p id="recLiveNote" role="status"></p><a id="signIn" class="button" href="/login" hidden>重新登录</a></div>
+<div class="live-utility" aria-label="画面操作">''' + record + '''
+<a class="button icon-only" href="/snapshot.jpg" target="_blank" rel="noopener" aria-label="打开快照" title="打开快照">''' + _symbol("photo") + '''</a>
 <button class="icon-only" id="fullscreen" type="button" title="全屏" aria-label="全屏">''' + _symbol("expand") + '''</button>
-<details class="mac-more" id="previewMore"><summary aria-label="更多预览操作" title="更多">''' + _symbol("dots") + '''</summary><div class="mac-menu">
-<a class="button" href="/snapshot.jpg" target="_blank" rel="noopener">打开快照</a>
+<details class="mac-more" id="previewMore"><summary aria-label="更多画面操作" title="更多画面操作">''' + _symbol("dots") + '''</summary><div class="mac-menu">
 <button id="rotate" type="button">旋转 90°</button><button id="mirror" type="button" aria-pressed="false">镜像</button>
 <button id="reconnect" type="button">重新连接</button>
-<form method="post" action="/logout">''' + _CSRF + '''<button type="submit">退出登录</button></form>
-</div></details></div></header>'''
+</div></details></div></div>'''
+    watch = '''{% if motion_enabled %}<section class="inspector-box" aria-labelledby="watchTitle"><div class="inspector-heading">''' + _symbol("watch") + '''<span class="inspector-eyebrow">录像自动化</span></div>
+<div class="watch-row"><div><h2 id="watchTitle">看家模式</h2><p class="muted">画面明显变化时录像</p></div>
+<form id="motionForm">''' + _CSRF + '''<button id="motionControl" class="mac-watch" type="submit" aria-label="看家模式" aria-pressed="false" aria-describedby="motionNote" disabled><span class="mac-watch-track" aria-hidden="true"></span></button></form></div>
+<p id="motionNote" role="status">正在读取看家状态</p></section>{% endif %}'''
     markup = sub(r'<div class="panel-title"><h2 id="preview-title">.*?</div></div>', '', markup, count=1, flags=16)
-    markup = sub(r'<div class="controls".*?</div>\s*<p class="hint" id="recLiveNote" role="status"></p>', footer, markup, count=1, flags=16)
+    markup = sub(r'<div class="controls".*?</div>\s*<p class="hint" id="recLiveNote" role="status"></p>', lambda _: footer, markup, count=1, flags=16)
     markup = markup.replace('<div class="grid"><section class="panel" aria-labelledby="preview-title">', toolbar +
-                            '<section class="panel mac-live" aria-labelledby="preview-title">', 1)
-    markup = markup.replace('<aside class="panel" aria-labelledby="status-title">', '<details class="mac-details" aria-labelledby="status-title">', 1)
+                            '<div class="live-board"><section class="panel mac-live" aria-labelledby="preview-title">', 1)
+    markup = markup.replace('<aside class="panel" aria-labelledby="status-title">', '<aside class="live-inspector" aria-label="设备控制">' + watch +
+                            '<details class="mac-details inspector-box" aria-labelledby="status-title">', 1)
     markup = markup.replace('<div class="panel-title"><h2 id="status-title">设备状态</h2><small id="update">等待更新</small></div>',
-                            '<summary id="status-title">设备信息 <small id="update">等待更新</small></summary>', 1)
-    markup = markup.replace('</aside></div></main>', '</details></main>', 1)
+                            '<summary id="status-title">设备状态 <small id="update">等待更新</small></summary>', 1)
+    markup = markup.replace('</aside></div></main>', '</details></aside></div></main>', 1)
     script = """<script>
 const moreMenu=document.getElementById('previewMore');
 moreMenu.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();moreMenu.open=false;moreMenu.querySelector('summary').focus();}});
 document.addEventListener('pointerdown',e=>{if(!moreMenu.contains(e.target))moreMenu.open=false;});
 </script>"""
-    return _apply_shell(markup.replace("</body>",script+"</body>",1), "live")
+    return _apply_shell(markup.replace("</body>",script+"</body>",1), "live", "mac-monitor")
 
-def _apply_wifi(markup):
-    from re import sub
-    head = '''<header class="mac-bar"><div class="mac-bar-title"><h1>无线网络</h1><small>设备设置</small></div>
+def _apply_wifi():
+    head = '''<header class="mac-bar"><div class="mac-bar-title"><h1>无线网络</h1><small>配置这台 PiLens 的网络连接</small></div>
 <div class="mac-actions"><a class="button icon-only" href="/wifi" title="刷新状态" aria-label="刷新状态">''' + _symbol("refresh") + '''</a>
-<form method="post" action="/logout" class="mac-mobile-logout">''' + _CSRF + '''<button type="submit" class="icon-only" aria-label="退出登录">''' + _symbol("logout") + '''</button></form>
-</div></header>'''
-    markup = sub(r'<div class="uc-title"><div><h1>无线网络</h1>.*?</div></div>', head, markup, count=1, flags=16)
-    markup = markup.replace('<section class="uc-player">', '<section class="uc-player mac-settings">', 1)
-    markup = markup.replace('<a class="button" href="/wifi">刷新状态</a></div>', '</div>', 1)
-    return _apply_shell(markup, "wifi")
+<form method="post" action="/logout" class="mac-mobile-logout">''' + _CSRF + '''<button type="submit" class="icon-only" aria-label="退出登录">''' + _symbol("logout") + '''</button></form></div></header>'''
+    content = '''
+{% set trial = status.state in ['connecting','ready','queued'] %}
+<div class="wifi-layout"><section class="wifi-panel" aria-labelledby="wifi-panel-title"><header class="wifi-panel-head">
+<h2 id="wifi-panel-title">{% if status.state == 'ready' %}等待确认新网络{% elif trial %}正在试连{% else %}连接新 Wi-Fi{% endif %}</h2>
+<p>{% if trial %}确认后才会保存；超时会自动退回原网络。{% else %}先试连，再确认保存。{% endif %}</p></header>
+{% for alert in get_flashed_messages() %}<p role="status" class="wifi-message">{{ alert }}</p>{% endfor %}
+{% if status.error or status.last_error %}<p role="alert" class="wifi-message">{{ status.error or status.last_error }}</p>{% endif %}
+{% if trial %}
+<dl class="wifi-facts">{% if status.ssid %}<div class="metric"><dt>目标网络</dt><dd>{{ status.ssid }}</dd></div>{% endif %}
+{% if status.remaining is defined %}<div class="metric"><dt>剩余确认时间</dt><dd>约 {{ status.remaining }} 秒</dd></div>{% endif %}</dl>
+<p class="wifi-help">在手机或电脑上连到新网络，再打开 PiLens 确认。</p>
+<div class="wifi-footer">
+{% if status.state != 'queued' %}<form method="post" action="/wifi/rollback">''' + _CSRF + '''<button type="submit">退回原网络</button></form>{% endif %}
+{% if status.state == 'ready' %}<form method="post" action="/wifi/confirm">''' + _CSRF + '''<button class="mac-primary" type="submit">确认并保存</button></form>{% endif %}
+</div>
+{% elif not status.error and safe %}
+<form id="wifiChange" class="wifi-form" method="post" action="/wifi/start">''' + _CSRF + '''
+<div class="wifi-pair"><label class="wifi-field">网络名称（SSID）<input name="ssid" maxlength="32" required autocomplete="off"></label>
+<label class="wifi-field">安全类型<select name="security" id="wifiSecurity"><option value="wpa-psk">WPA / WPA2 个人</option><option value="sae">WPA3 个人</option><option value="open">开放网络</option></select></label></div>
+<label id="wifiPasswordLabel" class="wifi-field">Wi-Fi 密码<input id="wifiPassword" name="password" type="password" autocomplete="new-password" maxlength="64" required></label>
+<label class="wifi-check"><input name="hidden" type="checkbox">这是隐藏网络</label>
+{% if plain_http %}<p class="wifi-help">当前使用 HTTP。仅在可信局域网中输入密码。</p>{% endif %}
+<div class="wifi-footer"><button type="submit" class="mac-primary">试连新网络</button></div></form>
+<dialog id="wifiTrialDialog" class="uc-dialog" aria-labelledby="wifiTrialTitle"><h2 id="wifiTrialTitle">试连这个网络？</h2>
+<p>网页和直播会暂时断开，设备仍会录像。请连接新网络，并在 3 分钟内确认。</p>
+<footer><button id="wifiTrialCancel" type="button" autofocus>取消</button><button id="wifiTrialContinue" class="mac-primary" type="button">开始试连</button></footer></dialog>
+<script>
+(() => {
+ const form=document.querySelector('#wifiChange'), dialog=document.querySelector('#wifiTrialDialog'), security=document.querySelector('#wifiSecurity'), pass=document.querySelector('#wifiPassword');
+ let confirmed=false;
+ function updateSecurity(){const open=security.value==='open';pass.disabled=open;pass.required=!open;if(open)pass.value='';document.querySelector('#wifiPasswordLabel').hidden=open;}
+ security.addEventListener('change',updateSecurity);updateSecurity();
+ form.addEventListener('submit',e=>{
+   if(confirmed){confirmed=false;return;}
+   if(typeof dialog.showModal!=='function'){if(!confirm('试连会暂时断开当前连接，确认继续？'))e.preventDefault();return;}
+   e.preventDefault();dialog.showModal();
+ });
+ document.querySelector('#wifiTrialCancel').addEventListener('click',()=>dialog.close());
+ document.querySelector('#wifiTrialContinue').addEventListener('click',()=>{dialog.close();confirmed=true;try{form.requestSubmit();}finally{confirmed=false;}});
+})();
+</script>
+{% elif not status.error %}
+<p class="wifi-help">当前是普通 HTTP。请通过 HTTPS 或 SSH 转发打开此页，再填写 Wi-Fi 密码。</p>
+<code class="wifi-command">ssh -N -L 127.0.0.1:19001:127.0.0.1:9001 用户名@设备地址</code>
+<a href="http://127.0.0.1:19001/wifi">打开本机安全入口</a><p class="wifi-help">保持终端打开；如果设备使用其他端口，请替换命令中的 9001。</p>
+{% endif %}</section>
+<aside class="wifi-guide" aria-labelledby="wifiGuideTitle"><h2 id="wifiGuideTitle">''' + _symbol("wifi") + '''切换后怎么连回来</h2>
+<ol><li>电脑或手机连到新 Wi-Fi。</li><li>重新打开 PiLens，点「确认并保存」。</li></ol>
+<p>找不到设备时，在新路由器的设备列表查找，或试用原来的 <code>.local</code> 主机名。</p></aside></div>'''
+    markup = _HEAD + "<title>无线网络 · PiLens</title>" + _BASE + _RECORD_CSS + "</head><body><main class='uc-shell'>" + head + content + "</main></body></html>"
+    return _apply_shell(markup.replace("<main class='uc-shell'>", '<main class="uc-shell">', 1), "wifi", "mac-network")
 
-_MAC_CSS = _MAC_CSS.replace("@media(max-width:1020px)",".mac-mobile-logout{display:none!important}@media(max-width:760px){.mac-mobile-logout{display:block!important}}@media(max-width:1020px)")
 DASHBOARD_TEMPLATE = _apply_live(DASHBOARD_TEMPLATE)
-WIFI_TEMPLATE = _apply_wifi(WIFI_TEMPLATE)
+WIFI_TEMPLATE = _apply_wifi()
 LOGIN_TEMPLATE = LOGIN_TEMPLATE.replace("<body>", '<body class="mac-login">', 1).replace("</head>", _MAC_CSS + "</head>", 1)
 
 _DOCK = """
@@ -650,7 +669,7 @@ _DOCK = """
   <header class="mac-dock-bar">
     <h2 id="dockTitle">""" + _symbol("clips") + """录像库</h2>
     <div class="mac-actions">
-      <a class="button" href="/recordings" target="_blank" rel="noopener" title="在新标签页打开录像库">新标签页</a>
+      <a class="button" href="/recordings" target="_blank" rel="noopener" title="在新标签页打开录像库">独立打开</a>
       <button type="button" class="mac-dock-close" id="closeRecordingsDock" title="关闭录像库" aria-label="关闭录像库">×</button>
     </div>
   </header>
@@ -661,9 +680,9 @@ _DOCK_CSS = """
 <style>
 
 /* Modeless so the monitor behind it remains interactive. */
-.mac-dock{position:fixed;left:auto;top:clamp(72px,12dvh,110px);right:clamp(12px,3vw,40px);bottom:auto;margin:0;z-index:8;width:min(770px,calc(100vw - 26px));max-width:none;max-height:none;padding:0;color:var(--ink);border:var(--bar-line);background:var(--panel);border-radius:16px;overflow:hidden;box-shadow:0 12px 50px #0005,0 1px 6px #0002}
+.mac-dock{position:fixed;left:auto;top:clamp(72px,12dvh,110px);right:clamp(12px,3vw,40px);bottom:auto;margin:0;z-index:8;width:min(770px,calc(100vw - 26px));max-width:none;max-height:none;padding:0;color:var(--ink);border:var(--bar-line);background:var(--panel);border-radius:var(--radius);overflow:hidden;box-shadow:0 18px 52px #0004,0 2px 8px #0002}
 .mac-dock:not([open]){display:none}
-.mac-dock-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-bottom:var(--bar-line);background:var(--glass);cursor:grab;touch-action:none}
+.mac-dock-bar{backdrop-filter:blur(14px);display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-bottom:var(--bar-line);background:var(--glass);cursor:grab;touch-action:none}
 .mac-dock-bar:active{cursor:grabbing}
 .mac-dock-bar h2{display:flex;align-items:center;gap:8px}
 .mac-dock-bar .mac-icon{color:var(--accent)}
@@ -762,7 +781,7 @@ if(window.parent!==window){
 DASHBOARD_TEMPLATE = DASHBOARD_TEMPLATE.replace(
     '<a href="/recordings">', '<a href="/recordings" target="_blank" rel="noopener" data-open-recordings aria-controls="recordingsDock" aria-expanded="false">', 1
 ).replace(
-    '</section>\n<details class="mac-details"', '</section>' + _DOCK + '\n<details class="mac-details"',1
+    '</aside></div></main>', '</aside></div>' + _DOCK + '</main>', 1
 ).replace("</head>", _DOCK_CSS + "</head>", 1).replace("</body>", _DOCK_JS + "</body>", 1)
 
 # Shared by the floating viewer and the standalone archive. Only the list is
@@ -815,7 +834,7 @@ body.mac-embed .archive-rows{max-height:350px}
 
 
 .archive{grid-template-columns:minmax(160px,29%) minmax(0,1fr);border-radius:16px}
-.archive-list{background:color-mix(in srgb,var(--sub),var(--panel) 25%)}
+.archive-list{background:var(--sub)}
 .archive-list-head{padding:13px 13px 5px}.archive-list-head h2{font-size:14px}
 .archive-summary{padding:0 13px 10px}.archive-rows{padding:0 8px 8px}
 .archive-rows button{min-height:46px;padding:8px}
@@ -823,7 +842,7 @@ body.mac-embed .archive-rows{max-height:350px}
 .archive-playback{background:#101319;color:#f1f4f9}
 .archive-detail-head{align-items:center;padding:10px 12px}
 .archive-detail-head h2 small{color:#a9b4c5;margin-top:3px}
-.archive-actions button,.archive-actions .button{color:#eef3fb;background:#202631;border-color:#333d4c}
+.archive-actions button,.archive-actions .button{min-height:36px;color:#eef3fb;background:#202631;border-color:#333d4c}
 .archive-actions .archive-delete{color:#ff9aa8}
 .archive-detail video,body.mac-embed .archive-detail video{aspect-ratio:16/9;max-height:clamp(165px,38dvh,375px);object-fit:contain;background:#0a0d11}
 .archive-gap{min-height:clamp(219px,calc(38dvh + 54px),429px);display:grid;place-content:center;gap:5px;text-align:center;background:#0a0d11;color:#b2bdce;padding:14px}
@@ -833,8 +852,8 @@ body.mac-embed .archive-rows{max-height:350px}
 .archive-time-head,.archive-time-footer{display:flex;align-items:center;justify-content:space-between;gap:6px 10px;flex-wrap:wrap;padding:8px 12px}
 .archive-time-head h3{margin:0;font-size:12px;color:#d3dceb;letter-spacing:.04em;font-weight:650}
 .archive-time-day,.archive-time-tools{display:flex;align-items:center;gap:4px;min-width:0}
-.archive-time-day input,.archive-time-tools select,.archive-time-head button,.archive-time-tools button{color:#e8eef8;border:1px solid #394655;background:#202936;border-radius:7px;padding:3px 7px;font:inherit;font-size:11px;min-height:30px;color-scheme:dark}
-.archive-time-head button,.archive-time-tools button{min-width:28px;font-size:15px;line-height:1;padding:4px}
+.archive-time-day input,.archive-time-tools select,.archive-time-head button,.archive-time-tools button{color:#e8eef8;border:1px solid #394655;background:#202936;border-radius:7px;padding:3px 7px;font:inherit;font-size:12px;min-height:34px;color-scheme:dark}
+.archive-time-head button,.archive-time-tools button{min-width:33px;font-size:15px;line-height:1;padding:4px}
 .archive-time-tools button:disabled{opacity:.35}
 .archive-ruler{height:72px;position:relative;overflow:hidden;touch-action:pan-y;user-select:none;cursor:grab;outline-offset:-2px;background:#101620;border-block:1px solid #2b3545;isolation:isolate}
 .archive-ruler[data-dragging=true]{cursor:grabbing}
@@ -860,6 +879,8 @@ body.mac-embed .archive-rows{max-height:350px}
  .archive-detail-head{padding:7px 10px}.archive-timeline{padding-bottom:6px}
  .archive-time-head,.archive-time-footer{padding-inline:10px}
  .archive-gap{min-height:207px}
+ .archive-time-head button,.archive-time-tools button{min-width:40px;min-height:40px}
+ .archive-actions button,.archive-actions .button{min-height:40px}
 }
 </style>
 """
@@ -1235,7 +1256,7 @@ _LIBRARY_JS = """
 """
 RECORDINGS_TEMPLATE = _apply_shell(_HEAD + "<title>录像库 · PiLens</title>" + _BASE + _RECORD_CSS + _DOCK_CSS + _LIBRARY_CSS + """
 </head><body><main class="uc-shell">
-<header class="mac-bar archive-standalone-head"><div class="mac-bar-title"><h1>录像库</h1><small>保存在此设备</small></div></header>
+<header class="mac-bar archive-standalone-head"><div class="mac-bar-title"><h1>录像库</h1><small>按日期和时间回看设备上的片段</small></div></header>
 """ + _LIBRARY_HTML + """
 </main>""" + _LIBRARY_JS + _DOCK_CHILD_JS + "</body></html>", "clips")
 RECORDINGS_TEMPLATE = RECORDINGS_TEMPLATE.replace(
